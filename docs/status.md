@@ -1,20 +1,21 @@
 # Durum
 
-Kapsadığı commit: `main` `6e336f187` (PR #31 merge `67a9f0d81` + kapanış + temizlik, 2026-10-12). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline 6e336f187..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: `fix/a17-player-load-pending` (PR-B-lite draft, `main` `494d5df10` üstüne, 2026-10-12). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline 494d5df10..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
+- **A-17 PR-B-lite (draft):** bağlantı başına tek karakter yüklemesi; yükleme sürerken ek seçim sessizce düşer, `PLAYER_LOAD_FAILED`
+  bağlantıyı kapatır (`PHASE_CLOSE`). Birim 17/17, build temiz. **Runtime regresyonu (RB-01/02/06/11) bekliyor.**
 - **PR #31 MERGED** (`67a9f0d81`): A-17 `QUERY_PLAYER_LOAD` sahipliği ve sonuç bağlama. Test edilen kod `b83e1ad53`, runtime'da
   test edilen dal `6a3f361aa`, son head `489a5ced1` (sonrası yalnız docs). RB-19 PASS; `PLAYER_LOAD_FAILED` runtime UNVERIFIED.
-  Game ve db yalnız birlikte kurulur/geri alınır. Açık: PR-B, ITEM/QUEST/AFFECT hata cevapları, A-42.
+  Game ve db yalnız birlikte kurulur/geri alınır. Açık: ITEM/QUEST/AFFECT hata cevapları, A-42.
 - **A-29 BİTTİ** (PR #30 `45f98140c`).
-- **A-41 açık, ölçülmüş yüksek öncelik:** tek bağlantıdan 10000 paketlik burst core3'te ≈100 ms tur / 14 geç pulse (kaynak hipotez).
-  A-29'u engellemedi; production/public öncesi packet-abuse hardening kapsamında çözülecek.
+- **A-41 açık, ölçülmüş yüksek öncelik:** 10000 paketlik tek bağlantı burst'ü ≈100 ms tur / 14 geç pulse; production öncesi.
 - **Kazanan ödemesi uçtan uca kanıtlanmadı → bahis sistemi production-ready değil** (A-27, release blocker).
 - **`main`'de, production kurulumu yok:** A-17 yükleme (PR #31), A-29 (PR #30), A-17 g11 (PR #28), g19 (PR #27), d25, 2a, depo A-23/A-19, T-1/T-2, bahis quest'i (PR #29).
 
 ## Sıradaki (her adım ayrı etki analizi + onay)
-1. PR-B kararı → d27 → g6 + d16 → 2. 2b → 3. şema/migration (A-28)
+1. PR-B-lite kabulü → d27 → g6 + d16 → 2. 2b → 3. şema/migration (A-28)
 → 4. InnoDB. Production/public öncesi: **A-27** ekonomi atomikliği, **A-35** Türkçe paritesi, **A-40/A-41** telemetri ve abuse.
 Açık: A-42, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
 
