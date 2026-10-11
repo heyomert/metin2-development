@@ -1,7 +1,7 @@
 # Durum
 
-Kapsadığı commit: `main` `67a9f0d81` (PR #31 merge, 2026-10-11). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline 67a9f0d81..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: `main` `6e336f187` (PR #31 merge `67a9f0d81` + kapanış + temizlik, 2026-10-12). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline 6e336f187..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
 - **PR #31 MERGED** (`67a9f0d81`): A-17 `QUERY_PLAYER_LOAD` sahipliği ve sonuç bağlama. Test edilen kod `b83e1ad53`, runtime'da
@@ -24,8 +24,8 @@ Açık: A-42, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20�
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: game/db `6a3f361aa` (kod = `main` `67a9f0d81`), quest/dil `main` `f151dd2da`. RB-19 fixture'ı `rb19test` ve
-`/root/acceptance/player-load-rb19/` tutuluyor; temizlik onayla. d29 ve **A-29 temizliği tamam:** `a29test`/`a29after` ve
+Test VM: game/db `6a3f361aa` (kod = `main` `67a9f0d81`), quest/dil `main` `f151dd2da`. **PR #31 temizliği tamam:** `rb19test`
+fixture'ı silindi (kanıt `/root/acceptance/player-load-rb19/`, tutuluyor). d29 ve **A-29 temizliği tamam:** `a29test`/`a29after` ve
 loncalar 6–11 silindi (kanıt `/root/acceptance/a29-after/cleanup/`); `mark_index`'ten yalnız A-29 bağları kalktı, `mark_0.tga`
 değişmedi (bağlı olmayan test pikselleri). Windows'tan önce `ssh bsd shutdown -p now`.
 Production'a kadar tutulan: `/root/acceptance/*` (A-29 BEFORE/AFTER dahil), `/root/a17-quest-prev`, `/root/pr2-acceptance-20261010`, `/root/outage-d29.sh`,
