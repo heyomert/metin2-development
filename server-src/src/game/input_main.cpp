@@ -39,6 +39,7 @@
 #include "OXEvent.h"
 #include "locale_service.h"
 #include "DragonSoul.h"
+#include "guild_create_intent.h"
 
 extern void SendShout(const char * szText, BYTE bEmpire);
 extern int g_nPortalLimitTime;
@@ -2480,6 +2481,19 @@ void CInputMain::PartyRemove(LPCHARACTER ch, const char* c_pData)
 void CInputMain::AnswerMakeGuild(LPCHARACTER ch, const char* c_pData)
 {
 	TPacketCGAnswerMakeGuild* p = (TPacketCGAnswerMakeGuild*) c_pData;
+
+	// A-29: only one answer to this player's own guild manager request (game.request_make_guild) is accepted. The
+	// intent is consumed here; its TTL, NPC (same VID and vnum, distance) and level >= 40 are checked again now, so the
+	// level is enforced by the server, not the quest. Without a request only a modified client sends this: dropped
+	// silently. A real request that expired or moved away gets the existing "creation failed" message.
+	const int iIntent = ch->ConsumeGuildCreateIntent();
+
+	if (iIntent != guild_create_intent::OK)
+	{
+		if (iIntent != guild_create_intent::NO_INTENT)
+			ch->ChatPacket(CHAT_TYPE_INFO, LC_TEXT("<길드> 길드 생성에 실패하였습니다."));
+		return;
+	}
 
 	if (ch->GetGold() < 200000)
 		return;
