@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (game)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#32](https://github.com/heyomert/metin2-development/pull/32) (draft; runtime'da test edilen kod `d4c918a28`, exact `c5c20caa3`; RB-01/02/06/11 PASS)
+- **PR / commit:** [heyomert/metin2-development#32](https://github.com/heyomert/metin2-development/pull/32) (merged `172f1c097`; runtime'da test edilen kod `d4c918a28`, exact `c5c20caa3`, son head `202fee0e9`; RB-01/02/06/11 PASS)
 
 ## Problem / hedef
 PR-A (PR #31) yükleme sonuçlarını karaktere ve hesaba bağladı; yanlış karaktere veri uygulanması kapandı. Kalan iki somut
