@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src / tools
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#30](https://github.com/heyomert/metin2-development/pull/30) (draft; AFTER kabulü PASS)
+- **PR / commit:** [heyomert/metin2-development#30](https://github.com/heyomert/metin2-development/pull/30) (merge `45f98140c`; RB-18 ve RB-16 g11 PASS)
 
 ## Problem / hedef
 `CG::ANSWER_MAKE_GUILD` sunucuda yalnız yang ≥ 200.000, ayrılma/dağıtma bekleme süresi, loncasızlık ve ad kontrolünden
