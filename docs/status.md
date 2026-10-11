@@ -4,8 +4,8 @@ Kapsadığı commit: `fix/a17-player-load-pending` (PR-B-lite draft, `main` `494
 Güncel mi? `git log --oneline 494d5df10..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
-- **A-17 PR-B-lite (draft):** bağlantı başına tek karakter yüklemesi; yükleme sürerken ek seçim sessizce düşer, `PLAYER_LOAD_FAILED`
-  bağlantıyı kapatır (`PHASE_CLOSE`). Birim 17/17, build temiz. **Runtime regresyonu (RB-01/02/06/11) bekliyor.**
+- **A-17 PR-B-lite (PR #32, draft):** bağlantı başına tek karakter yüklemesi; ek seçim sessizce düşer, `PLAYER_LOAD_FAILED` bağlantıyı
+  kapatır. **Runtime PASS** (RB-01/02/06/11, exact `c5c20caa3`, kod `d4c918a28`); FAILED yolu kod + 17/17 birim. **Merge kararı bekliyor.**
 - **PR #31 MERGED** (`67a9f0d81`): A-17 `QUERY_PLAYER_LOAD` sahipliği ve sonuç bağlama. Test edilen kod `b83e1ad53`, runtime'da
   test edilen dal `6a3f361aa`, son head `489a5ced1` (sonrası yalnız docs). RB-19 PASS; `PLAYER_LOAD_FAILED` runtime UNVERIFIED.
   Game ve db yalnız birlikte kurulur/geri alınır. Açık: ITEM/QUEST/AFFECT hata cevapları, A-42.
@@ -25,7 +25,8 @@ Açık: A-42, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20�
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: game/db `6a3f361aa` (kod = `main` `67a9f0d81`), quest/dil `main` `f151dd2da`. **PR #31 temizliği tamam:** `rb19test`
+Test VM: game/db `c5c20caa3` (PR #32, `main`'de değil), quest/dil `main` `f151dd2da`. PR #32 fixture'ı `plptest`
+(pid 26) ve `/root/acceptance/player-load-pending/` merge sonrasına kadar tutuluyor. **PR #31 temizliği tamam:** `rb19test`
 fixture'ı silindi (kanıt `/root/acceptance/player-load-rb19/`, tutuluyor). d29 ve **A-29 temizliği tamam:** `a29test`/`a29after` ve
 loncalar 6–11 silindi (kanıt `/root/acceptance/a29-after/cleanup/`); `mark_index`'ten yalnız A-29 bağları kalktı, `mark_0.tga`
 değişmedi (bağlı olmayan test pikselleri). Windows'tan önce `ssh bsd shutdown -p now`.

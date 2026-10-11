@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (game)
 - **Durum:** Aktif
-- **PR / commit:** draft PR, `fix/a17-player-load-pending` (kod `d4c918a28`; runtime regresyonu bekliyor)
+- **PR / commit:** [heyomert/metin2-development#32](https://github.com/heyomert/metin2-development/pull/32) (draft; runtime'da test edilen kod `d4c918a28`, exact `c5c20caa3`; RB-01/02/06/11 PASS)
 
 ## Problem / hedef
 PR-A (PR #31) yükleme sonuçlarını karaktere ve hesaba bağladı; yanlış karaktere veri uygulanması kapandı. Kalan iki somut
@@ -59,5 +59,22 @@ risk (PR-B go/no-go, 2026-10-11):
   yok; pending → success; pending → failed → kapanış; bayat FAILED ve karakter bağlıyken FAILED yok sayılır; bağlantı kopunca
   yeni DESC temiz başlar). PR-A birim testi 30/30 (değişmedi).
 - game + db izole derleme: 0 hata, 372 uyarı (önceki derlemeyle aynı), değişen dosyalarda uyarı yok.
-- Runtime regresyonu: bekliyor (RB-01, RB-02, RB-06, RB-11, 6/6 süreç + 5/5 port). FAILED yolu ve değiştirilmiş client ile
-  seçim seli runtime'da zorlanmayacak; kanıt kod + 17/17 birim testi (residual).
+- **Runtime regresyonu (test VM, 2026-10-12):** exact commit `c5c20caa3` (kod `d4c918a28`), `src=archive`, `dirty=0`, game+db
+  çift olarak; game `e0ba147171ab674765dbe19c34921cc17efdf2b470e4b89b457f3e59fa2b03ab`, db
+  `1258f61dbea98b4ec1667d8577ec5322452f13fd8bb1a405e51388735a26b237` (db kodu değişmedi; hash farkı gömülü build kimliği);
+  önceki çift `6a3f361aa` `.prev.20261011T223550Z.6768`; yedek `m2dev-20261011T223549Z-consistent`. Tek kullanımlık normal
+  oyuncu `plptest` (GM değil). Kanıt `/root/acceptance/player-load-pending/` (`s0`–`s3`).
+
+  | Senaryo | Sonuç | Kanıt |
+  |---|---|---|
+  | RB-02 oluştur → hemen seç (PlpA pid 26) | **PASS** | tek `player_select` → tek db `[PLAYER_LOAD] Load from PlayerDB pid[26]`; boş ITEM/QUEST doğru |
+  | RB-01 giriş → seçim → oyun | **PASS** | `ENTERGAME`, takılma/kopma yok |
+  | RB-06 relog / cache | **PASS** | yeni bağlantıda tek seçim → cache `[PLAYER_LOAD] ID PlpA` → item 6, quest 6, affect; client'ta aynı |
+  | RB-11 core3 → core1 warp | **PASS** | core3 `DISCONNECT`/`SAVE` → core1 tek seçim → item 6, quest 6, affect, `map_index 43`; kopma yok |
+  | 6/6 süreç + 5/5 port | **PASS** | kurulumda ve her adımda; geç pulse 0 |
+
+  Seçim başına tek `GD::PLAYER_LOAD`: 3 `player_select` = 3 db `[PLAYER_LOAD]`. Olumsuz kontroller 0:
+  `PLAYER_LOAD_FAILED: closing`, `PLAYER_LOAD_DENIED`, `PLAYER_LOAD_ERROR`, `null MYSQL_RES`, yeni syserr, giriş döngüsü,
+  item/quest/affect kaybı (quest md5 `dc298508…` aynı, affect `200/19/+10`), warp sonrası kopma.
+- **Runtime'da zorlanmayan (residual):** FAILED → `PHASE_CLOSE` yolu ve değiştirilmiş client ile seçim seli; kanıt kod + 17/17
+  birim testi. Açık kalan: ITEM/QUEST/AFFECT sorgu hata cevapları, A-42, genel hız sınırı (A-41).
