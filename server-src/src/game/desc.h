@@ -96,6 +96,7 @@ class DESC
 		LPCHARACTER		GetCharacter()		{ return m_lpCharacter; }
 
 		bool			IsPhase(int phase) const	{ return m_iPhase == phase ? true : false; }
+		bool &			PlayerLoadPending()	{ return m_bPlayerLoadPending; }	///< A-17: one character load per connection (player_load_pending.h)
 		int32_t				GetPhase() const { return m_iPhase; }
 
 		const struct sockaddr_in & GetAddr()		{ return m_SockAddr;	}
@@ -206,6 +207,7 @@ class DESC
 		int				m_offtime;
 
 		bool			m_bDestroyed;
+		bool			m_bPlayerLoadPending;
 		bool			m_bChannelStatusRequested;
 
 		uint32_t		m_handshake_time;
