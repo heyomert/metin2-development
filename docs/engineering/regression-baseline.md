@@ -190,7 +190,7 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **Adımlar:** (a) niyetsiz paket, seviye < 40; (b) niyetsiz paket, seviye ≥ 40, NPC'den uzak; (c) niyet alıp uzaklaşınca;
   (d) niyet alıp TTL'i bekleyince; (e) geçersiz adla cevap, sonra aynı niyetle tekrar; (f) başarıdan sonra replay;
   (g) niyet sonrası relog/warp; (h) normal NPC akışı (kontrol); (i) sınırlı spam: kısa temel ölçüm, `gwbspam 1000`, temizse
-  tek seferlik `gwbspam 10000`; (j) RB-16 (g11 INSERT hatası) gerekiyorsa ayrı onayla.
+  tek seferlik `gwbspam 10000`; (j) RB-16 (g11 INSERT hatası; geçici trigger için ayrı onay ve consistent yedek).
 - **Kanıt:** client mesajı; yang/item (önbellek yazıldıktan sonra DB'de de); `guild`, `guild_member`, `guild_grade`,
   `share/mark/mark_index` hash'i; game syslog `Guild created`/`AllocMark`/`AddMember`, db `GuildCreate`; `log.log`
   `MAKE_GUILD`; spamde `log/metrics_*.log` (`work_max_us`, `iter_gap_max_us`, `late_pulses`), ilgili çekirdeğin CPU'su,
@@ -201,6 +201,11 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   (belirgin gecikme varsa PASS sayılmaz, A-41'e yüksek öncelikli bulgu).
 - **Kanıtlamadığı:** ağ katmanı paket seli ve çok bağlantılı saldırı (A-41); NPC despawn/çekirdek değişimi yalnız kod +
   birim testi; reddin sayılması (A-40, bugün sayaç yok).
+- **İlk koşu (PR #30, 2026-10-11, exact commit `5158906f9`; tekrar ölçüt değil):** (a)–(h), relog, seviye düşürme, hızlı kopya
+  (`gwbspam 3` → tek lonca) PASS; (i) 1000 ve 10000 paket: SQL 0, log 0, ekonomik/DB yan etki 0, 6/6 süreç, bağlantı açık;
+  core3 en uzun tur 26 ms / ≈100 ms, geç pulse 1 / 14 (ölçülen; kaynağın genel girdi işlemi olduğu hipotez → A-41).
+  (j) RB-16 g11 (geçici trigger, normal NPC akışı) PASS: lonca/üye/derece/mark/item/log yan etkisi yok, yang alınmadı, trigger
+  kaldırıldı. Ayrıntı worklog'da.
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

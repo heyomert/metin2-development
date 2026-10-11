@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src / tools
 - **Durum:** Aktif
-- **PR / commit:** draft PR, `fix/a29-guild-create-intent` (merge edilmedi; AFTER kabulü bekliyor)
+- **PR / commit:** [heyomert/metin2-development#30](https://github.com/heyomert/metin2-development/pull/30) (draft; AFTER kabulü PASS)
 
 ## Problem / hedef
 `CG::ANSWER_MAKE_GUILD` sunucuda yalnız yang ≥ 200.000, ayrılma/dağıtma bekleme süresi, loncasızlık ve ad kontrolünden
@@ -71,7 +71,7 @@ client NPC'siz ve seviye şartsız lonca kurabiliyordu.
 | Relog, warp, harita/çekirdek değişimi | yeni CHARACTER nesnesi, `Initialize()` |
 | Niyetten sonra seviye düşmesi | tüketimde seviye |
 | NPC despawn/reload | VID tekrar kullanılmıyor → `NPC_GONE` |
-| g11 INSERT hatası | niyet `CreateGuild`'den önce tüketiliyor; g11'in yan etkisiz dönüşü değişmedi; NPC'de yeniden niyet |
+| g11 INSERT hatası | niyet `CreateGuild`'den önce tüketiliyor; g11'in yan etkisiz dönüşü değişmedi; NPC'de yeniden niyet (runtime PASS, aşağıda) |
 
 ## Doğrulama
 - `tools/guild/test-guild-create-intent.cpp`: 24/24 (VM, FreeBSD clang), 144 kombinasyonluk tarama dahil; 7 mutant (mesafe
@@ -81,4 +81,67 @@ client NPC'siz ve seviye şartsız lonca kurabiliyordu.
 - **Ucuz ret (kod):** `NO_INTENT` yolunda bool okuma + sıfırlama; `Find`, saat, mesafe yok; erken `return`. Paket başına genel
   iş girdi döngüsünde zaten var: `LogRecvPacket` RAM halka tamponu, `CPacketInfo::Start/End` iki saat okuması,
   `DESC::Log` (`m_pLogFile` hiç açılmıyor) (`game/input.cpp:130-152`).
-- **AFTER kabulü (test VM, exact commit, yeni `a29after` fixture'ları, sınırlı spam testi):** bekliyor → RB-18.
+- **AFTER kabulü (RB-18), test VM, exact commit `5158906f9` (`src=archive`, `dirty=0`; yedek
+  `m2dev-20261011T123808Z-consistent`; kanıt `/root/acceptance/a29-after/`, adım başına `s*.txt`):** yeni hesap `a29after`
+  (B29Low/B29Far/B29Act/B29Ok, normal oyuncu; seviye/yang `[SA]Admin` `/advance`, `/set`), reproducer `root.pck` v2
+  (`gwbmake`, `gwbspam` 1..10000); orijinal paket sonda geri kondu, SHA-256 `6381c03b…` doğrulandı. BEFORE fixture'larına dokunulmadı.
+
+  | Senaryo | Client | Sunucu/DB |
+  |---|---|---|
+  | (a) seviye 1, niyetsiz | mesaj yok, yang 300.000 | lonca/üye/derece/mark/`MAKE_GUILD` yok; DB yang 300.000 |
+  | (b) seviye 40, NPC'den uzak, niyetsiz (BEFORE R2) | mesaj yok | aynı |
+  | (c) niyet → İptal → uzaklaş → paket | `Creation of the guild has failed.` | aynı |
+  | (d) niyet → NPC yanında ~4 dk → paket | `Creation of the guild has failed.` | aynı |
+  | (e) `ab!c` → hemen eski niyetle paket | `This guild name is invalid.`, sonra mesaj yok | aynı |
+  | (g) niyet → karakter seçimi → giriş (NPC'ye ~435, TTL içinde) → paket | mesaj yok | aynı; `DISCONNECT … SCMD_PHASE_SELECT` + `ENTERGAME` |
+  | niyet → `/advance 39` → paket | `Creation of the guild has failed.` | aynı; DB B29Act yang 300.000 |
+  | niyet + isim kutusu açıkken konsoldan paket | lonca kuruldu, 100.000 | lonca 9; geçerli niyet tek cevabı yetkilendiriyor (beklenen) |
+  | hızlı kopya: niyet → `gwbspam 3` | tek "created", 100.000 | **tek** lonca 10, tek `MAKE_GUILD`/`GuildCreate`, sonraki id 11 |
+  | (h) normal isim kutusu + replay | "created", 100.000; replay'de mesaj yok | tek lonca 11, sonraki id 12 |
+
+  Önbellek yazıldıktan sonra DB yang: B29Low 300.000, B29Far 100.000, B29Act 100.000, B29Ok 100.000 (her kurulumda bir kez
+  −200.000, retlerde değişiklik yok).
+  Bütün retlerde syserr'de yeni satır yok (yalnız admin hareketinden `STATE_MOVE_ZERO_DURATION`, ilgisiz).
+- **Sınırlı spam maliyeti (core3, niyetsiz, seviye 40 + 300.000 yang + loncasız karakter; tcpdump ile ulaşma kanıtı):**
+
+  | | Temel | 1000 paket (17.000 bayt) | 10000 paket (170.000 bayt) |
+  |---|---|---|---|
+  | lonca/yang/item/DB | — | değişmedi | değişmedi |
+  | core3 SQL `q`/`direct_n`/`err`; db SQL | 0; q=1 pushed=2 /10 sn | aynı | aynı |
+  | syslog/syserr büyümesi (burst) | — | 0 | 0 |
+  | süreç / bağlantı | 6/6 | 6/6, açık | 6/6, açık |
+  | core3 CPU (burst saniyesi) | ~0,02 sn | 0,06 sn | 0,28 sn |
+  | `io_us` (10 sn) | ~17.000–35.000 | 52.551 | 281.602 |
+  | `work_max_us` | 1.200–6.700 | 26.204 | 99.628 |
+  | `late_pulses` | 0 | 1 | 14 (yalnız core3) |
+
+  **Ölçülen gerçek:** `gwbspam 1000/10000` (yalnız niyetsiz `ANSWER_MAKE_GUILD`, tek bağlantı) → SQL 0, log 0, ekonomik/DB
+  yan etki 0; 6/6 süreç sağlıklı, bağlantı açık. 10000 burst'te core3'ün en uzun döngü turu ≈100 ms ve 14 geç pulse
+  (1000'de 26 ms, 1). Fazladan `io_us` iki ölçümde paket sayısıyla yaklaşık doğrusal (~25 µs/paket). 4 çekirdekte aynı anda
+  görülen 4–52 geç pulse (iş yok) VM kaynaklı, spam'e bağlanmadı.
+
+  **Henüz hipotez (kanıt değil):** maliyetin A-29 ret mantığından değil genel paket/girdi işleminden geldiği. Dayanak: ret
+  yolu bir bool okuyup dönüyor (kod); girdi döngüsü her pakette `CPacketInfo::Start/End` ile iki saat okuması yapıyor
+  (`game/input.cpp:130-152`) ve bu VM'de bir okuma ~11,6 µs ölçülmüştü. Profil/karşılaştırmalı ölçüm yapılmadı; başka paket
+  türleriyle aynı maliyetin oluştuğu ve gerçek donanımdaki değer ölçülmedi. → A-41 (ölçülmüş, yüksek öncelik).
+- **RB-16 / g11 INSERT hatası, exact commit (kanıt `/root/acceptance/a29-after/g11/`; yedek
+  `m2dev-20261011T171957Z-consistent`):** geçici `BEFORE INSERT ON player.guild` trigger'ı yalnız `AfterG11` adını
+  `SIGNAL` ile reddetti. B29Low (seviye 40, 300.000 yang, loncasız) normal NPC akışıyla geçerli niyetle `AfterG11`:
+  client "Creation of the guild has failed.", yang 300.000; `guild` 8 satır, sonraki id 12 (değişmedi), `guild_member`/
+  `guild_grade` değişmedi, `mark_index`/`mark_0.tga` hash'i aynı, item 1 (aynı), `log.log`'da `MAKE_GUILD` yok;
+  `Guild created`/`AllocMark`/`GuildCreate`/`GuildAddMember` yok; syserr `GUILD_CREATE: failed master_pid=18
+  result=permanent errno=1644`, defter `insert.guild … errno=1644 result=permanent` (`build=5158906f9…`). NPC'de tekrar
+  "Evet" isim kutusunu açtı (kilit yok; niyet yeniden verildi). Trigger kaldırıldı, `information_schema.TRIGGERS` 0. **PASS.**
+- **Kanıtlamadığı:** NPC despawn/çekirdek değişimi (kod + birim testi); çok bağlantılı/ağ katmanı sel (A-41); maliyet
+  hipotezi ve gerçek donanımda paket başına maliyet; g11 AMBIGUOUS (RB-16 ile aynı sınır).
+
+## Bir dahaki sefere tuzaklar
+- Reproducer konsolu Türkçe klavyede "ö" ile açılır; `gwbmake`/`gwbspam` yalnız geçici test paketinde var, repoya girmez.
+- Quest'te "Evet" niyeti verir; isim kutusunda "İptal" sunucuya bir şey göndermez, niyet TTL boyunca kalır. Geçerli niyetle
+  konsoldan giden paket Tamam düğmesiyle aynıdır (kabul edilir).
+- `PackMaker.exe --output out` çıktı dizini yoksa "Failed to open output file" der; önce dizini oluştur.
+- Çekirdek `syslog.log`'ları ~67 MB: her adımda bütün dosyayı grep'lemek dakikalar sürüyor ve VM'i yükleyip ölçümü bozabilir.
+  Taban bayt ofsetini kaydedip `tail -c +<ofset>` ile yalnız yeni baytları oku.
+- Spam ölçümünde monitörün süresi kullanıcı hazır olmadan dolabilir; ölçümden hemen önce yeniden başlat.
+- Windows saati VM'den ~5 dk ileride olduğu için hareket eden her karakter ~300 ms'de bir `SPEEDHACK: slow timer` syslog
+  satırı yazıyor (client'ın tetiklediği paket başına log; A-41).
