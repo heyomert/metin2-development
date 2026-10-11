@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (game, db)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#31](https://github.com/heyomert/metin2-development/pull/31) (draft; test edilen kod commit'i `b83e1ad53`; RB-19 PASS, `PLAYER_LOAD_FAILED` runtime UNVERIFIED)
+- **PR / commit:** [heyomert/metin2-development#31](https://github.com/heyomert/metin2-development/pull/31) (merged; test edilen kod `b83e1ad53cfe9835a481a2a749963bcc2dd64c7b`; runtime'da test edilen dal `6a3f361aaae5686a3032659cdecccd8778e0db72`; son PR head `489a5ced18258ca0b341f154d1550c0a82f36485`; merge `67a9f0d81b6c6fbab1fef01971c66a3654e176c9`; head ile merge tree'si aynı). RB-19 PASS, `PLAYER_LOAD_FAILED` runtime UNVERIFIED
 
 ## Problem / hedef
 `QUERY_PLAYER_LOAD`'da sahiplik ve sonuç doğrulaması eksikti (A-17 kalanı, salt okunur keşif 2026-10-11):
