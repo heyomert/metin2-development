@@ -180,7 +180,8 @@ koşuldu; düzeltmeden sonra `CREATE_SUCCESS` dalına hiç girilmiyor, dolayıs�
 `QUERY_PLAYER_LOAD`'ın sahiplik kontrolü olmaması ayrı bir derinlemesine savunma eksiği olarak A-17 çağıran işinde kalır.
 **Güncelleme (2026-10-11, PR-A `fix/a17-player-load-guards`):** sahiplik `LoginData` slotlarına karşı (oluşturma/silmede
 güncel) ve DB yolunda `AND account_id` ile kontrol ediliyor; item/quest sonuçları pid taşıyor ve game kendi karakterine
-bağlı değilse uygulamıyor (`docs/worklog/2026-10-11-player-load-guards.md`). Runtime kabulü bekliyor (RB-19).
+bağlı değilse uygulamıyor (`docs/worklog/2026-10-11-player-load-guards.md`). RB-19 runtime PASS (PR #31); `PLAYER_LOAD_FAILED`
+dalı runtime UNVERIFIED (kesintide 2a tekrar denemesi sorguyu tamamladı).
 
 **Denetim satırlarının yeni durumu:**
 | Satır | Yeni durum | Dayanak |

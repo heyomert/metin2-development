@@ -223,6 +223,11 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   warp değişmez; (g) db `PLAYER_LOAD_FAILED` gönderir, veri değişmez (client'ın FAILED sonrası davranışı PR-B kapsamı).
 - **Kanıtlamadığı:** değiştirilmiş client ile çift seçim (runtime denenmedi; korumalar koddan ve birim testinden);
   ITEM/QUEST/AFFECT sorgu hataları (cevapsız, önceden var).
+- **İlk koşu (PR #31, 2026-10-11, exact commit `6a3f361aa`, kod `b83e1ad53`; tekrar ölçüt değil):** (a) RB-01, (b) oluştur →
+  hemen seç, (c) sil → oluştur → hemen seç, (d) RB-06 cache/relog, (e) RB-11 core3 → core1 warp, normal ve (f) boş ITEM/QUEST,
+  toparlanma/süreç sağlığı **PASS**; olumsuz kontroller (`DENIED`, `PLAYER_LOAD_ERROR`, legacy, boyut, PID) 0. (g) **runtime
+  UNVERIFIED:** 63 sn kesintide 2a geçici hata yolu sorguları yerinde tekrar etti, PLAYER sorgusu sonunda başarılı; FAILED
+  tetiklenemedi. Client her seçimde `LOGIN_BY_KEY` ile yeniden bağlanıyor (`LoginData` yenilenir). Ayrıntı worklog'da.
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
