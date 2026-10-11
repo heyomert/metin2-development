@@ -2576,6 +2576,10 @@ int CClientManager::AnalyzeQueryResult(SQLMsg * msg)
 	if (!peer)
 	{	
 		//sys_err("CClientManager::AnalyzeQueryResult: peer not exist anymore. (ident: %d)", qi->dwIdent);
+		// A-17: RESULT_COMPOSITE_PLAYER would have freed it; with the core gone nobody else does
+		if (IsPlayerLoadQuery(qi->iType))
+			delete (ClientHandleInfo *) qi->pvData;
+
 		delete qi;
 		return true;
 	}

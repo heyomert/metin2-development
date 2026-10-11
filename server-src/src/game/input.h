@@ -274,6 +274,7 @@ protected:
 	int HandlePlayerCreateAlready(LPDESC, const char*);
 	int HandlePlayerDeleteFail(LPDESC, const char*);
 	int HandlePlayerLoadFailed(LPDESC, const char*);
+	int HandleLegacyLoadResult(LPDESC, const char*);
 	int HandleSafeboxWrongPassword(LPDESC, const char*);
 	int HandleGuildSkillRecharge(LPDESC, const char*);
 	int HandleGuildWarReserveDelete(LPDESC, const char*);
@@ -379,6 +380,7 @@ protected:
 
 	protected:
 		DWORD		m_dwHandle;
+		int			m_iPacketSize = 0;	///< payload size of the packet being handled (load results check it)
 };
 
 class CInputP2P : public CInputProcessor

@@ -37,4 +37,10 @@ enum QID
     QID_SAFEBOX_ACTIVATE,		// 25, A-19 account safebox activation
 };
 
+// A-17: the four player load queries own a ClientHandleInfo in pvData; freed even when the game core is gone
+inline bool IsPlayerLoadQuery(int iType)
+{
+	return iType == QID_PLAYER || iType == QID_ITEM || iType == QID_QUEST || iType == QID_AFFECT;
+}
+
 #endif

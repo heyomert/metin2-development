@@ -28,6 +28,7 @@
 #include "building.h"
 #include "wedding.h"
 #include "login_data.h"
+#include "common/player_load_guard.h"
 #include "unique_item.h"
 
 #include "affect.h"
@@ -1041,28 +1042,35 @@ void CInputDB::QuestLoad(LPDESC d, const char * c_pData)
 	if (NULL == ch)
 		return;
 
-	const DWORD dwCount = decode_4bytes(c_pData);
+	// A-17: [pid][count][rows]. A result that is not for this character, empty or not, is dropped before it can mark
+	// the quests loaded (the character's own result follows it). Any other size is a different db build: refused.
+	uint32_t dwCount = 0;
 
-	const TQuestTable* pQuestTable = reinterpret_cast<const TQuestTable*>(c_pData+4);
-
-	if (NULL != pQuestTable)
+	if (!player_load_guard::IsLoadResultSize(m_iPacketSize, sizeof(TQuestTable), &dwCount, c_pData))
 	{
-		if (dwCount != 0)
-		{
-			if (ch->GetPlayerID() != pQuestTable[0].dwPID)
-			{
-				sys_err("PID differs %u %u", ch->GetPlayerID(), pQuestTable[0].dwPID);
-				return;
-			}
-		}
+		sys_err("QUEST_LOAD: size %d does not fit [pid][count][rows]; game and db are from different builds", m_iPacketSize);
+		d->SetPhase(PHASE_CLOSE);
+		return;
+	}
 
+	const DWORD dwPID = decode_4bytes(c_pData);
+	const TQuestTable* pQuestTable = reinterpret_cast<const TQuestTable*>(c_pData + sizeof(DWORD) * 2);
+
+	if (!player_load_guard::IsForCharacter(dwPID, ch->GetPlayerID())
+			|| !player_load_guard::AllRowsOwnedBy(pQuestTable, dwCount, dwPID, [](const TQuestTable& r) { return r.dwPID; }))
+	{
+		sys_log(1, "QUEST_LOAD: result for pid %u dropped, character pid %u", dwPID, ch->GetPlayerID());
+		return;
+	}
+
+	{
 		sys_log(0, "QUEST_LOAD: count %d", dwCount);
 
 		quest::PC * pkPC = quest::CQuestManager::instance().GetPCForce(ch->GetPlayerID());
 
 		if (!pkPC)
 		{
-			sys_err("null quest::PC with id %u", pQuestTable[0].dwPID);
+			sys_err("null quest::PC with id %u", ch->GetPlayerID());
 			return;
 		}
 
@@ -1469,8 +1477,27 @@ void CInputDB::ItemLoad(LPDESC d, const char * c_pData)
 	if (ch->IsItemLoaded())
 		return;
 
-	DWORD dwCount = decode_4bytes(c_pData);
-	c_pData += sizeof(DWORD);
+	// A-17: [pid][count][rows]. A result that is not for this character (header pid or any item owner) is dropped
+	// before any item is created or the items are marked loaded. Any other size is a different db build: refused.
+	uint32_t dwCount = 0;
+
+	if (!player_load_guard::IsLoadResultSize(m_iPacketSize, sizeof(TPlayerItem), &dwCount, c_pData))
+	{
+		sys_err("ITEM_LOAD: size %d does not fit [pid][count][rows]; game and db are from different builds", m_iPacketSize);
+		d->SetPhase(PHASE_CLOSE);
+		return;
+	}
+
+	const DWORD dwPID = decode_4bytes(c_pData);
+	c_pData += sizeof(DWORD) * 2;
+
+	if (!player_load_guard::IsForCharacter(dwPID, ch->GetPlayerID())
+			|| !player_load_guard::AllRowsOwnedBy((const TPlayerItem*) c_pData, dwCount, dwPID,
+					[](const TPlayerItem& r) { return r.owner; }))
+	{
+		sys_log(1, "ITEM_LOAD: result for pid %u dropped, character pid %u", dwPID, ch->GetPlayerID());
+		return;
+	}
 
 	sys_log(0, "ITEM_LOAD: COUNT %s %u", ch->GetName(), dwCount);
 
@@ -1980,6 +2007,19 @@ int CInputDB::HandlePlayerLoadFailed(LPDESC, const char*)
 	return 0;
 }
 
+// A-17: the pre-A-17 item/quest load layout has no pid; only a db from another build sends it. Never parsed.
+int CInputDB::HandleLegacyLoadResult(LPDESC, const char*)
+{
+	sys_err("legacy ITEM/QUEST_LOAD layout from db: game and db are from different builds");
+
+	LPDESC d = FindByHandle();
+
+	if (d)
+		d->SetPhase(PHASE_CLOSE);
+
+	return 0;
+}
+
 int CInputDB::HandleSafeboxWrongPassword(LPDESC, const char*)
 {
 	SafeboxWrongPassword(FindByHandle());
@@ -2070,6 +2110,8 @@ void CInputDB::RegisterHandlers()
 	m_handlers[DG::PLAYER_DELETE_SUCCESS]      = &CInputDB::DescHandler<&CInputDB::PlayerDeleteSuccess>;
 	m_handlers[DG::ITEM_LOAD]                  = &CInputDB::DescHandler<&CInputDB::ItemLoad>;
 	m_handlers[DG::QUEST_LOAD]                 = &CInputDB::DescHandler<&CInputDB::QuestLoad>;
+	m_handlers[DG::ITEM_LOAD_LEGACY]           = &CInputDB::HandleLegacyLoadResult;
+	m_handlers[DG::QUEST_LOAD_LEGACY]          = &CInputDB::HandleLegacyLoadResult;
 	m_handlers[DG::AFFECT_LOAD]                = &CInputDB::DescHandler<&CInputDB::AffectLoad>;
 	m_handlers[DG::SAFEBOX_LOAD]               = &CInputDB::DescHandler<&CInputDB::SafeboxLoad>;
 	m_handlers[DG::SAFEBOX_CHANGE_SIZE]        = &CInputDB::DescHandler<&CInputDB::SafeboxChangeSize>;
@@ -2148,6 +2190,7 @@ bool CInputDB::Process(LPDESC d, const void * orig, int bytes, int & r_iBytesPro
 			return true;
 
 		const char * pRealData = (c_pData + FRAME_SIZE);
+		m_iPacketSize = iSize;
 
 		if (Analyze(d, wHeader, pRealData) < 0)
 		{
