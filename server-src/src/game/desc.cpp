@@ -34,6 +34,7 @@ DESC::~DESC()
 void DESC::Initialize()
 {
 	m_bDestroyed = false;
+	m_bPlayerLoadPending = false;
 
 	m_pInputProcessor = NULL;
 	m_lpFdw = NULL;

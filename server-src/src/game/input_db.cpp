@@ -29,6 +29,7 @@
 #include "wedding.h"
 #include "login_data.h"
 #include "common/player_load_guard.h"
+#include "player_load_pending.h"
 #include "unique_item.h"
 
 #include "affect.h"
@@ -347,6 +348,8 @@ void CInputDB::PlayerLoad(LPDESC d, const char * data)
 
 	if (!d)
 		return;
+
+	player_load_pending::OnSuccess(d->PlayerLoadPending());
 
 	long lMapIndex = pTab->lMapIndex;
 	PIXEL_POSITION pos;
@@ -2004,6 +2007,16 @@ int CInputDB::HandlePlayerDeleteFail(LPDESC, const char*)
 
 int CInputDB::HandlePlayerLoadFailed(LPDESC, const char*)
 {
+	// A-17: the connection's pending load failed; it is closed (the client returns to login) instead of waiting forever.
+	// The failure never set IsPlay; the close logs the account out like a client leaving the select screen.
+	LPDESC d = FindByHandle();
+
+	if (d && player_load_pending::OnFailed(d->PlayerLoadPending(), d->GetCharacter() != NULL))
+	{
+		sys_log(0, "PLAYER_LOAD_FAILED: closing connection %u", d->GetHandle());
+		d->SetPhase(PHASE_CLOSE);
+	}
+
 	return 0;
 }
 

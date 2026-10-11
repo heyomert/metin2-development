@@ -28,6 +28,7 @@
 #include "horsename_manager.h"
 #include "MarkManager.h"
 #include "p2p.h"
+#include "player_load_pending.h"
 
 static void _send_bonus_info(LPCHARACTER ch)
 {
@@ -174,6 +175,10 @@ void CInputLogin::CharacterSelect(LPDESC d, const char * data)
 	struct command_player_select * pinfo = (struct command_player_select *) data;
 	const TAccountTable & c_r = d->GetAccountTable();
 
+	// A-17: a load is already pending on this connection; dropped before any log line or db request
+	if (d->PlayerLoadPending())
+		return;
+
 	sys_log(0, "player_select: login: %s index: %d", c_r.login, pinfo->index);
 
 	if (!c_r.id)
@@ -207,6 +212,9 @@ void CInputLogin::CharacterSelect(LPDESC d, const char * data)
 	player_load_packet.account_id	= c_r.id;
 	player_load_packet.player_id	= c_r.players[pinfo->index].dwID;
 	player_load_packet.account_index	= pinfo->index;
+
+	if (!player_load_pending::OnSelect(d->PlayerLoadPending()))
+		return;
 
 	db_clientdesc->DBPacket(GD::PLAYER_LOAD, d->GetHandle(), &player_load_packet, sizeof(TPlayerLoadPacket));
 }
