@@ -469,9 +469,9 @@ namespace DG
     constexpr uint16_t PLAYER_DELETE_SUCCESS = 0x910B;
     constexpr uint16_t PLAYER_DELETE_FAILED  = 0x910C;
 
-    constexpr uint16_t ITEM_LOAD             = 0x910D;
+    constexpr uint16_t ITEM_LOAD_LEGACY      = 0x910D;  // pre-A-17 [count][rows]: game refuses it (different build)
     constexpr uint16_t BOOT                  = 0x910E;
-    constexpr uint16_t QUEST_LOAD            = 0x910F;
+    constexpr uint16_t QUEST_LOAD_LEGACY     = 0x910F;  // pre-A-17 [count][rows]: game refuses it (different build)
 
     constexpr uint16_t SAFEBOX_LOAD          = 0x9110;
     constexpr uint16_t SAFEBOX_CHANGE_SIZE   = 0x9111;
@@ -556,6 +556,8 @@ namespace DG
     constexpr uint16_t ITEMAWARD_INFORMER    = 0x915A;
     constexpr uint16_t RESPOND_CHANNELSTATUS = 0x915B;
     constexpr uint16_t SAFEBOX_ACTIVATE_RESULT = 0x915C;  // A-19 account safebox activation
+    constexpr uint16_t ITEM_LOAD             = 0x915D;  // A-17 [pid][count][rows] (common/player_load_guard.h)
+    constexpr uint16_t QUEST_LOAD            = 0x915E;  // A-17 [pid][count][rows]
 
     constexpr uint16_t MAP_LOCATIONS         = 0x91FE;
     constexpr uint16_t P2P                   = 0x91FF;

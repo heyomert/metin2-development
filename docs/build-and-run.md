@@ -176,6 +176,13 @@ hepsi başarılıysa yazılır (`result=failed rolled_back=1` denetim için). S�
 yolundan yapılır (`service m2dev status`'a güvenilmez, T-4). Modlar: binary `0755`, `BUILD` `0644`, `deploy.log` `0640`,
 dizinler `0750`/`0700`; herkese yazılabilir bir şey oluşturulmaz. Testler: `deploy/freebsd/test-install-binaries.sh`.
 
+**Deployment sözleşmesi: game ve db her zaman aynı build'den birlikte kurulur ve birlikte geri alınır; tek binary
+yükseltme/geri alma desteklenmez.** Aralarındaki iç paketler (`common/packet_headers.h` `DG`/`GD`) birlikte değişebilir: A-17
+(`docs/worklog/2026-10-11-player-load-guards.md`) `DG::ITEM_LOAD`/`DG::QUEST_LOAD` düzenini değiştirdi. Eski db + yeni game
+fail-fast (eski düzen reddedilir, oturum kapanır); yeni db + eski game bellek yanlış ayrıştırması yapmaz ama yeni paketleri
+tanımadığı için karakter item/quest yüklenmeden girebilir. Bu kombinasyonu installer'ın çift kontrolü (game ≠ db → ✗,
+yukarıdaki tablo) ve `.prev` çiftinin birlikte geri konması engeller; elle tek dosya kopyalanmaz.
+
 **Gömülü kimliği olmayan bir çifte elle geri dönüş.** Kimlikten önce derlenen binary'lerde (1c ve öncesi) işaret yoktur;
 installer onları her politikada reddeder (beklenen sınır). Geri dönmek gerekirse önceki durumun **tamamı** geri getirilir:
 1. `service m2dev stop`; `procstat -b -a` ile `share/bin`'den çalışan game/db kalmadığını doğrula.

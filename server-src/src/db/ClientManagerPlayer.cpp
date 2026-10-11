@@ -8,6 +8,7 @@
 #include "ItemAwardManager.h"
 #include "HB.h"
 #include "Cache.h"
+#include "common/player_load_guard.h"
 
 extern bool g_bHotBackup;
 
@@ -215,12 +216,18 @@ void CClientManager::QUERY_PLAYER_LOAD(CPeer * peer, DWORD dwHandle, TPlayerLoad
 	//
 	CLoginData * pLoginData = GetLoginDataByAID(packet->account_id);
 
-	if (pLoginData)
+	// A-17: only a character in one of this account's slots is loaded, from the cache or from the DB. The slots are
+	// the LoginData account table (filled at login, kept current on create and delete); no query.
+	if (!pLoginData || !player_load_guard::IsAccountPlayer(pLoginData->GetAccountRef().players, PLAYER_PER_ACCOUNT, packet->player_id))
 	{
-		for (int n = 0; n < PLAYER_PER_ACCOUNT; ++n)
-			if (pLoginData->GetAccountRef().players[n].dwID != 0)
-				DeleteLogoutPlayer(pLoginData->GetAccountRef().players[n].dwID);
+		sys_log(0, "PLAYER_LOAD_DENIED: account %u pid %u is not one of its characters", packet->account_id, packet->player_id);
+		peer->EncodeHeader(DG::PLAYER_LOAD_FAILED, dwHandle, 0);
+		return;
 	}
+
+	for (int n = 0; n < PLAYER_PER_ACCOUNT; ++n)
+		if (pLoginData->GetAccountRef().players[n].dwID != 0)
+			DeleteLogoutPlayer(pLoginData->GetAccountRef().players[n].dwID);
 
 	//----------------------------------------------------------------
 	// 1. 유저정보가 DBCache 에 존재 : DBCache에서 
@@ -295,7 +302,8 @@ void CClientManager::QUERY_PLAYER_LOAD(CPeer * peer, DWORD dwHandle, TPlayerLoad
 			if (g_test_server)
 				sys_log(0, "ITEM_CACHE: HIT! %s count: %u", pTab->name, dwCount);
 
-			peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) + sizeof(TPlayerItem) * dwCount);
+			peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TPlayerItem) * dwCount);
+			peer->EncodeDWORD(pTab->id);
 			peer->EncodeDWORD(dwCount);
 
 			if (dwCount)
@@ -306,7 +314,7 @@ void CClientManager::QUERY_PLAYER_LOAD(CPeer * peer, DWORD dwHandle, TPlayerLoad
 					"SELECT dwPID,szName,szState,lValue FROM quest%s WHERE dwPID=%d AND lValue<>0",
 					GetTablePostfix(), pTab->id);
 			
-			CDBManager::instance().ReturnQuery(szQuery, QID_QUEST, peer->GetHandle(), new ClientHandleInfo(dwHandle, 0, packet->account_id));
+			CDBManager::instance().ReturnQuery(szQuery, QID_QUEST, peer->GetHandle(), new ClientHandleInfo(dwHandle, pTab->id, packet->account_id));
 
 			// Affect
 			snprintf(szQuery, sizeof(szQuery),
@@ -366,8 +374,8 @@ void CClientManager::QUERY_PLAYER_LOAD(CPeer * peer, DWORD dwHandle, TPlayerLoad
 				"gold,level,level_step,st,ht,dx,iq,exp,"
 				"stat_point,skill_point,sub_skill_point,stat_reset_count,part_base,part_hair,"
 				"skill_level,quickslot,skill_group,alignment,mobile,horse_level,horse_riding,horse_hp,horse_hp_droptime,horse_stamina,"
-				"UNIX_TIMESTAMP(NOW())-UNIX_TIMESTAMP(last_play),horse_skill_point FROM player%s WHERE id=%d",
-				GetTablePostfix(), packet->player_id);
+				"UNIX_TIMESTAMP(NOW())-UNIX_TIMESTAMP(last_play),horse_skill_point FROM player%s WHERE id=%d AND account_id=%u",
+				GetTablePostfix(), packet->player_id, packet->account_id);
 
 		ClientHandleInfo * pkInfo = new ClientHandleInfo(dwHandle, packet->player_id);
 		pkInfo->account_id = packet->account_id;
@@ -555,6 +563,12 @@ void CClientManager::RESULT_COMPOSITE_PLAYER(CPeer * peer, SQLMsg * pMsg, DWORD 
 	if (!pSQLResult)
 	{
 		sys_err("null MYSQL_RES QID %u", dwQID);
+
+		// A-17: the character query failed; the game gets an answer instead of waiting (item/quest/affect failures
+		// are unchanged)
+		if (dwQID == QID_PLAYER)
+			peer->EncodeHeader(DG::PLAYER_LOAD_FAILED, info->dwHandle, 0);
+
 		return;
 	}
 
@@ -694,7 +708,8 @@ void CClientManager::RESULT_ITEM_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwHa
 	CreateItemTableFromRes(pRes, &s_items, dwPID);
 	DWORD dwCount = s_items.size();
 
-	peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) + sizeof(TPlayerItem) * dwCount);
+	peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TPlayerItem) * dwCount);
+	peer->EncodeDWORD(dwPID);
 	peer->EncodeDWORD(dwCount);
 
 	//CacheSet을 만든다  
@@ -759,8 +774,10 @@ void CClientManager::RESULT_QUEST_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwH
 
 	if ((iNumRows = mysql_num_rows(pRes)) == 0)
 	{
+		// A-17: an empty result names its character too
 		DWORD dwCount = 0; 
-		peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD));
+		peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD) * 2);
+		peer->EncodeDWORD(pid);
 		peer->Encode(&dwCount, sizeof(DWORD));
 		return;
 	}
@@ -786,7 +803,8 @@ void CClientManager::RESULT_QUEST_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwH
 
 	DWORD dwCount = s_table.size();
 
-	peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD) + sizeof(TQuestTable) * dwCount);
+	peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TQuestTable) * dwCount);
+	peer->EncodeDWORD(pid);
 	peer->Encode(&dwCount, sizeof(DWORD));
 	peer->Encode(&s_table[0], sizeof(TQuestTable) * dwCount);
 }
@@ -969,6 +987,10 @@ void CClientManager::__QUERY_PLAYER_CREATE(CPeer *peer, DWORD dwHandle, TPlayerC
 	pack.player.x			= packet->player_table.x;
 	pack.player.y			= packet->player_table.y;
 
+	// A-17: the account may load its new character right away (QUERY_PLAYER_LOAD checks these slots)
+	if (CLoginData * pLoginData = GetLoginDataByAID(packet->account_id))
+		player_load_guard::SetSlot(pLoginData->GetAccountRef().players, PLAYER_PER_ACCOUNT, packet->account_index, player_id);
+
 	peer->EncodeHeader(DG::PLAYER_CREATE_SUCCESS, dwHandle, sizeof(TPacketDGCreateSuccess));
 	peer->Encode(&pack, sizeof(TPacketDGCreateSuccess));
 
@@ -1039,6 +1061,7 @@ void CClientManager::__QUERY_PLAYER_DELETE(CPeer* peer, DWORD dwHandle, TPlayerD
 
 	ClientHandleInfo * pi = new ClientHandleInfo(dwHandle, packet->player_id);
 	pi->account_index = packet->account_index;
+	strlcpy(pi->login, packet->login, sizeof(pi->login));
 
 	sys_log(0, "PLAYER_DELETE TRY: %s %d pid%d", packet->login, packet->player_id, packet->account_index + 1);
 	CDBManager::instance().ReturnQuery(szQuery, QID_PLAYER_DELETE, peer->GetHandle(), pi);
@@ -1169,6 +1192,10 @@ void CClientManager::__RESULT_PLAYER_DELETE(CPeer *peer, SQLMsg* msg)
 
 		snprintf(queryStr, sizeof(queryStr), "DELETE FROM messenger_list%s WHERE account='%s' OR companion='%s'", GetTablePostfix(), szName, szName);
 		CDBManager::instance().AsyncQuery(queryStr);
+
+		// A-17: the deleted character is no longer one of the account's slots
+		if (CLoginData * pLoginData = GetLoginDataByLogin(pi->login))
+			player_load_guard::ClearSlot(pLoginData->GetAccountRef().players, PLAYER_PER_ACCOUNT, pi->account_index, pi->player_id);
 
 		peer->EncodeHeader(DG::PLAYER_DELETE_SUCCESS, pi->dwHandle, 1);
 		peer->EncodeBYTE(pi->account_index);

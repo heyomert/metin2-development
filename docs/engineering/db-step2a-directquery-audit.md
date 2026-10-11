@@ -178,6 +178,10 @@ db + game'e karakter oluşturma isteği göndermesi ve DB'nin tam o anda hata ve
 ve VM'de kurulum/yeniden başlatma bu kapıda yasak. Yerine: D4/D5 gerçek kontrollerin birebir kopyasıyla aynı `libsql` üzerinde
 koşuldu; düzeltmeden sonra `CREATE_SUCCESS` dalına hiç girilmiyor, dolayısıyla yükleme zincirinin ilk halkası kopuyor.
 `QUERY_PLAYER_LOAD`'ın sahiplik kontrolü olmaması ayrı bir derinlemesine savunma eksiği olarak A-17 çağıran işinde kalır.
+**Güncelleme (2026-10-11, PR-A `fix/a17-player-load-guards`):** sahiplik `LoginData` slotlarına karşı (oluşturma/silmede
+güncel) ve DB yolunda `AND account_id` ile kontrol ediliyor; item/quest sonuçları pid taşıyor ve game kendi karakterine
+bağlı değilse uygulamıyor (`docs/worklog/2026-10-11-player-load-guards.md`). RB-19 runtime PASS (PR #31); `PLAYER_LOAD_FAILED`
+dalı runtime UNVERIFIED (kesintide 2a tekrar denemesi sorguyu tamamladı).
 
 **Denetim satırlarının yeni durumu:**
 | Satır | Yeni durum | Dayanak |
