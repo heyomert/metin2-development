@@ -1,20 +1,19 @@
 # Durum
 
-Kapsadığı commit: `main` `f151dd2da` (PR #29 merge, 2026-10-11). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline f151dd2da..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: `fix/a29-guild-create-intent` (A-29 draft PR, `main` `ad82acf6e` üstüne, 2026-10-11). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline ad82acf6e..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
-- **PR #29 MERGED** (`f151dd2da`): bahis quest'i + 15 dil dosyası. **A-31/A-32/A-33 BİTTİ.** RB-17 T1/T2/T3/T4/T6 PASS (exact commit
-  `10c3d7da8`). **A-17 d29:** runtime PASS, audit "telafi yok" yanlıştı, A-17 kod değişikliği gerekmiyor.
+- **A-29 draft PR #30** (`fix/a29-guild-create-intent`): lonca kurma için sunucuda tek kullanımlık niyet. **AFTER kabulü PASS**
+  (RB-18, exact commit `5158906f9`) + RB-16 g11 PASS. **Merge kararı bekliyor.** Spam 10000: SQL/log/ekonomi 0, ama core3
+  ≈100 ms / 14 geç pulse (ölçülen; kaynağın genel girdi işlemi olduğu hipotez) → **A-41 ölçülmüş yüksek öncelik**.
 - **Kazanan ödemesi uçtan uca kanıtlanmadı → bahis sistemi production-ready değil** (A-27, release blocker).
 - **`main`'de, production kurulumu yok:** A-17 g11 (PR #28), g19 (PR #27), d25, 2a, depo A-23/A-19, T-1/T-2, bahis quest'i (PR #29).
 
 ## Sıradaki (her adım ayrı etki analizi + onay)
-1. **A-29** lonca kurma paketinde sunucu yetkisi (yüksek) → 2. A-17 kalanı (d16/d27, g6, `QUERY_PLAYER_LOAD` sahipliği) → 3. 2b
-→ 4. şema/migration standardı (A-28) → 5. InnoDB
-Production/public öncesi: **A-27** ekonomi atomikliği (isim, lonca, bahis AMBIGUOUS/önbellek/`taken_time`; kazanan ödemesi),
-**A-35** Türkçe dil dosyası paritesi.
-Açık: A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
+1. A-29 merge → 2. A-17 kalanı (d16/d27, g6, `QUERY_PLAYER_LOAD` sahipliği) → 3. 2b → 4. şema/migration (A-28)
+→ 5. InnoDB. Production/public öncesi: **A-27** ekonomi atomikliği, **A-35** Türkçe paritesi, **A-40/A-41** telemetri ve abuse.
+Açık: A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
 
 ## Senden bekleyen kararlar
 - A-27'nin başlangıcı; A-18 ölçümü; test VM `/root`'taki listelenmemiş eski dosyalar
@@ -22,7 +21,8 @@ Açık: A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, 
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: game/db `57eff2d91` (`src=archive`, `dirty=0`) + quest/dil dosyaları = `main` `f151dd2da` runtime'ı. d29 fixture'ları temizlendi
-(kanıt `/root/acceptance/gwb-test/cleanup`). `mark_0.tga` yuva 1'de bağlı olmayan test pikselleri. Windows'tan önce `ssh bsd shutdown -p now`.
+Test VM: quest/dil dosyaları = `main` `f151dd2da`. d29 fixture'ları temizlendi
+(kanıt `/root/acceptance/gwb-test/cleanup`). Test VM game/db = `5158906f9` (A-29). A-29 fixture'ları
+(`a29test` loncalar 6/7/8, `a29after` loncalar 9/10/11) ve `/root/acceptance/a29-{before,after}/` tutuluyor; temizlik onayla. `mark_0.tga` yuva 1'de bağlı olmayan test pikselleri. Windows'tan önce `ssh bsd shutdown -p now`.
 Production'a kadar tutulan: `/root/acceptance/*`, `/root/a17-quest-prev`, `/root/pr2-acceptance-20261010`, `/root/outage-d29.sh`,
 `share/bin/.prev.*`, bütün yedekler.

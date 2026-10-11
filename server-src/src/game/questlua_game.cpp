@@ -40,7 +40,14 @@ namespace quest
 	int game_request_make_guild(lua_State* L)
 	{
 		CQuestManager& q = CQuestManager::instance();
-		LPDESC d = q.GetCurrentCharacterPtr()->GetDesc();
+		LPCHARACTER ch = q.GetCurrentCharacterPtr();
+
+		// A-29: the name dialog is offered only with an intent from a guild manager NPC next to a level 40 player;
+		// AnswerMakeGuild accepts one answer against it (guild_create_intent.h)
+		if (!ch || !ch->IssueGuildCreateIntent(q.GetCurrentNPCCharacterPtr()))
+			return 0;
+
+		LPDESC d = ch->GetDesc();
 		if (d)
 		{
 			TPacketGCBlank pack;

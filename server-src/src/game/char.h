@@ -1,6 +1,7 @@
 ﻿#ifndef __INC_METIN_II_CHAR_H__
 #define __INC_METIN_II_CHAR_H__
 
+#include <chrono>
 #include <unordered_map>
 
 #include "common/stl.h"
@@ -1543,6 +1544,16 @@ class CHARACTER : public CEntity, public CFSM, public CHorseRider
 		void				SetSafeboxOpenIntent();
 		void				ClearSafeboxOpenIntent() { m_bSafeboxOpenIntent = false; }
 		float				GetDistanceFromSafeboxOpen() const;
+
+		// A-29: a guild manager NPC (game.request_make_guild) allows one ANSWER_MAKE_GUILD within the intent TTL
+		bool				IssueGuildCreateIntent(LPCHARACTER pkNPC);
+		int					ConsumeGuildCreateIntent();	///< guild_create_intent::EResult; always clears the intent
+
+	protected:
+		bool				m_bGuildCreateIntent;
+		DWORD				m_dwGuildCreateIntentNPCVID;
+		DWORD				m_dwGuildCreateIntentNPCVnum;
+		std::chrono::steady_clock::time_point	m_tpGuildCreateIntent;	///< monotonic; pulses drift (heart_idle)
 
 	protected:
 		CSafebox *			m_pkSafebox;

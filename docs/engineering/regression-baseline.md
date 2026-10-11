@@ -181,5 +181,31 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **İlk koşu (PR #29, 2026-10-11, exact commit `10c3d7da8`; tekrar ölçüt değil):** T1, T2, T3, T4, T6 PASS; yang 599.500 →
   (3 bahis −30.000, 3 iade +30.000) → 599.500, çift iade yok. Ayrıntı worklog'da.
 
+### RB-18 Lonca kurma yetkisi (değiştirilmiş client, A-29)
+- **Amaç:** `ANSWER_MAKE_GUILD` yalnız sunucunun verdiği tek kullanımlık niyetle kabul edilir (lonca NPC'si 11000/11002/11004,
+  mesafe < 1000, seviye ≥ 40, TTL 3 dk); her ret fail-closed ve ucuz (`docs/worklog/2026-10-11-guild-create-intent-a29.md`).
+- **Ön koşul:** ayrı test hesabı, normal oyuncular (gmlist yok; seviye/yang GM karakterinden `/advance`, `/set`); geçici
+  reproducer `root.pck` (konsol `gwbmake <ad>` → tek paket, `gwbspam <n> <ad>` → n paket); orijinal paket SHA-256 ile
+  kaydedilir ve test sonunda birebir geri konup doğrulanır. Başlamadan önce `share/mark/` kopyası ve lonca tablolarının durumu.
+- **Adımlar:** (a) niyetsiz paket, seviye < 40; (b) niyetsiz paket, seviye ≥ 40, NPC'den uzak; (c) niyet alıp uzaklaşınca;
+  (d) niyet alıp TTL'i bekleyince; (e) geçersiz adla cevap, sonra aynı niyetle tekrar; (f) başarıdan sonra replay;
+  (g) niyet sonrası relog/warp; (h) normal NPC akışı (kontrol); (i) sınırlı spam: kısa temel ölçüm, `gwbspam 1000`, temizse
+  tek seferlik `gwbspam 10000`; (j) RB-16 (g11 INSERT hatası; geçici trigger için ayrı onay ve consistent yedek).
+- **Kanıt:** client mesajı; yang/item (önbellek yazıldıktan sonra DB'de de); `guild`, `guild_member`, `guild_grade`,
+  `share/mark/mark_index` hash'i; game syslog `Guild created`/`AllocMark`/`AddMember`, db `GuildCreate`; `log.log`
+  `MAKE_GUILD`; spamde `log/metrics_*.log` (`work_max_us`, `iter_gap_max_us`, `late_pulses`), ilgili çekirdeğin CPU'su,
+  `log/sql_*.log` sayaçları, `syserr`/`syslog` satır sayısı, bağlantı ve 6/6 süreç.
+- **PASS:** (a)–(g) lonca yok, `guild_member`/`guild_grade` yok, işaret yuvası yok, yang/item değişmez; (a)/(b)/(f) sessiz,
+  (c)/(d) mevcut "creation failed" mesajı; (e) geçersiz ad mesajı ve ardından tekrar sessiz. (h) lonca kurulur, −200.000.
+  (i) SQL artışı 0, paket başına log 0, ekonomik/DB yan etki 0, bağlantı açık, 6/6 süreç; tick/CPU ölçümü olduğu gibi raporlanır
+  (belirgin gecikme varsa PASS sayılmaz, A-41'e yüksek öncelikli bulgu).
+- **Kanıtlamadığı:** ağ katmanı paket seli ve çok bağlantılı saldırı (A-41); NPC despawn/çekirdek değişimi yalnız kod +
+  birim testi; reddin sayılması (A-40, bugün sayaç yok).
+- **İlk koşu (PR #30, 2026-10-11, exact commit `5158906f9`; tekrar ölçüt değil):** (a)–(h), relog, seviye düşürme, hızlı kopya
+  (`gwbspam 3` → tek lonca) PASS; (i) 1000 ve 10000 paket: SQL 0, log 0, ekonomik/DB yan etki 0, 6/6 süreç, bağlantı açık;
+  core3 en uzun tur 26 ms / ≈100 ms, geç pulse 1 / 14 (ölçülen; kaynağın genel girdi işlemi olduğu hipotez → A-41).
+  (j) RB-16 g11 (geçici trigger, normal NPC akışı) PASS: lonca/üye/derece/mark/item/log yan etkisi yok, yang alınmadı, trigger
+  kaldırıldı. Ayrıntı worklog'da.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

@@ -56,6 +56,7 @@
 #include "PetSystem.h"
 #endif
 #include "DragonSoul.h"
+#include "guild_create_intent.h"
 
 extern const BYTE g_aBuffOnAttrPoints;
 extern bool RaceToJob(unsigned race, unsigned *ret_job);
@@ -301,6 +302,12 @@ void CHARACTER::Initialize()
 	m_posSafeboxOpen.y = -1000;
 	m_bSafeboxOpenIntent = false;
 	m_kSafeboxActivation = safebox_activation::TState();
+
+	// A-29: a new character object (login, relog, warp, channel/core change) never carries an intent
+	m_bGuildCreateIntent = false;
+	m_dwGuildCreateIntentNPCVID = 0;
+	m_dwGuildCreateIntentNPCVnum = 0;
+	m_tpGuildCreateIntent = std::chrono::steady_clock::time_point();
 
 	// EQUIP_LAST_SKILL_DELAY
 	m_dwLastSkillTime = get_dword_time();
@@ -5680,6 +5687,41 @@ void CHARACTER::SetSafeboxOpenIntent()
 {
 	m_posSafeboxOpen = GetXYZ();
 	m_bSafeboxOpenIntent = true;
+}
+
+bool CHARACTER::IssueGuildCreateIntent(LPCHARACTER pkNPC)
+{
+	// A new request replaces an older intent; a request that fails the checks leaves none
+	m_bGuildCreateIntent = false;
+
+	// The NPC click has no distance check (OnClick), so the distance to the NPC is measured here
+	const int iDistance = pkNPC ? DISTANCE_APPROX(GetX() - pkNPC->GetX(), GetY() - pkNPC->GetY()) : 0;
+
+	if (guild_create_intent::CanIssue(pkNPC != NULL, pkNPC ? pkNPC->GetRaceNum() : 0, iDistance, GetLevel())
+			!= guild_create_intent::OK)
+		return false;
+
+	m_bGuildCreateIntent = true;
+	m_dwGuildCreateIntentNPCVID = pkNPC->GetVID();
+	m_dwGuildCreateIntentNPCVnum = pkNPC->GetRaceNum();
+	m_tpGuildCreateIntent = std::chrono::steady_clock::now();
+	return true;
+}
+
+int CHARACTER::ConsumeGuildCreateIntent()
+{
+	// One answer per intent, whatever the result: a replay, a second packet or a retry after a bad name needs a new request
+	const bool bIntent = m_bGuildCreateIntent;
+	m_bGuildCreateIntent = false;
+
+	// The VID is never reused on a core: a despawned or respawned NPC is not found under it
+	LPCHARACTER pkNPC = bIntent ? CHARACTER_MANAGER::instance().Find(m_dwGuildCreateIntentNPCVID) : NULL;
+	const int64_t llElapsedMs = bIntent ? std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - m_tpGuildCreateIntent).count() : 0;
+	const int iDistance = pkNPC ? DISTANCE_APPROX(GetX() - pkNPC->GetX(), GetY() - pkNPC->GetY()) : 0;
+
+	return guild_create_intent::CanConsume(bIntent, llElapsedMs, pkNPC != NULL, pkNPC ? pkNPC->GetRaceNum() : 0,
+			m_dwGuildCreateIntentNPCVnum, iDistance, GetLevel());
 }
 
 CSafebox * CHARACTER::GetSafebox() const
