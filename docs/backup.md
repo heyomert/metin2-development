@@ -29,7 +29,7 @@ Roadmap 1.6. Kaynak: `deploy/freebsd/backup/` (sunucu), `deploy/backup-host/` (y
   karşılaştırır. `log` (sadece ekleme alan tablolar) kilit bırakıldıktan sonra dökülür; büyüklüğü kilidi uzatmaz.
 - **Kilit güvenliği:** global okuma kilidi istendiği anda yeni yazmaları durdurur, sonra **çalışmakta olan yazmaların**
   bitmesini bekler (`lock_wait_timeout` bu beklemeyi sınırlamıyor). Oyunun ana thread'inde birkaç senkron yazma var
-  (ör. `server-src/src/game/guild.cpp:77` lonca kurma, `game/char_change_empire.cpp:169`, `game/db.cpp:405` auth'ta
+  (ör. `server-src/src/game/guild.cpp:77` lonca kurma, `game/char_change_empire.cpp:178`, `game/db.cpp:405` auth'ta
   `last_play`); bu bekleme o çekirdeği dondururdu. İki koruma:
   1. 1 sn'den (`LONG_QUERY_SKIP_S`) uzun süren bir sorgu varsa yedek **kilit almadan** o çalışmayı atlar.
   2. Kilit 2 sn'de (`LOCK_WAIT_TIMEOUT`) alınamazsa script isteği `KILL QUERY` ile iptal eder; yedek sonraki saatte denenir.

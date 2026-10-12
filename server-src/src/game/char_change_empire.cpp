@@ -6,6 +6,7 @@
 #include "db.h"
 #include "guild_manager.h"
 #include "marriage.h"
+#include "change_empire_guard.h"
 
 /*
    Return Value
@@ -61,6 +62,14 @@ int CHARACTER::ChangeEmpire(BYTE empire)
 			snprintf(szQuery, sizeof(szQuery), "SELECT guild_id FROM guild_member%s WHERE pid=%u", get_table_postfix(), dwPID[i]);
 
 			auto pMsg = DBManager::instance().DirectQuery(szQuery);
+
+			// A failed guild check is not "no guild" (A-17 g6): the empire is not changed and the quest takes nothing
+			if (change_empire_guard::GuildCheckFailed(pMsg->eResult == ESQLResult::APPLIED))
+			{
+				sys_err("CHANGE_EMPIRE: guild check failed pid=%u checked=%u result=%s errno=%u", GetPlayerID(), dwPID[i],
+						SQLResultName(pMsg->eResult), pMsg->uiSQLErrno);
+				return 0;
+			}
 
 			if (pMsg != NULL)
 			{
