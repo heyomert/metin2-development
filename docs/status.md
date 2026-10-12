@@ -14,13 +14,15 @@ Güncel mi? `git log --oneline e80cebd2f..origin/main -- . ':!docs/status.md'` b
 - **Kazanan ödemesi uçtan uca kanıtlanmadı → bahis sistemi production-ready değil** (A-27, release blocker).
 - **`main`'de, production kurulumu yok:** A-17 (PR #27, #28, #31, #32, #33, #34, #35), A-29 (PR #30), d25, 2a, depo A-23/A-19, T-1/T-2, bahis quest'i (PR #29).
 
-## Sıradaki (her adım ayrı etki analizi + onay)
-1. 2b (audit'teki önceliklendirilmemiş A-17 satırları roadmap A-17'de) → 2. şema yönetimi ve ilk migration
-(`docs/engineering/db-standard.md` §7 adım 3–4) → 3. InnoDB. Production/public öncesi: **A-27** ekonomi atomikliği, **A-35** Türkçe paritesi, **A-40/A-41** telemetri ve abuse.
+## Sıradaki (her adım ayrı etki analizi + onay; sıra 2026-10-13'te onaylandı)
+1. **2b** kaydetme sonucu ve önbellek durumu (A-44 kapsamda; A-27, A-43 (a), D-8 buna dayanıyor) → 2. A-17 kalanları: triage, sonra
+yazma sonucu (d28, d21, d2) ve açılış okuma hatası (g3, g16, d9, d23, d24, d33) → 3. şema yönetimi + ilk migration → A-28 → A-46
+(d16-b) → 4. InnoDB + yük testi → D-8. A-27 denetimi 2b'den sonra, transaction gerektiren düzeltmeleri 4'ten sonra.
+Bağımsız, production öncesi: **A-41/A-40** abuse ve telemetri, **A-35** + A-45 dil dosyaları, A-43 açıkları.
 Açık: A-43, A-44 (Unverified), A-45, A-46, A-42, A-28, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
 
 ## Senden bekleyen kararlar
-- A-27'nin başlangıcı; A-18 ölçümü; test VM `/root`'taki listelenmemiş eski dosyalar ve `d16-wip.tar.gz`
+- A-46 ürün kararı (eski arkadaş satırları silinsin mi taşınsın mı; A-28'e kadar); A-18 ölçümü; test VM `/root`'taki listelenmemiş eski dosyalar ve `d16-wip.tar.gz`
 - `heart_idle` fazladan pulse; binlog + PITR; uzun ad taşması; freetype; DPI; A-1 hile politikası; F-1; G-3, G-4
 
 ## Ortam
