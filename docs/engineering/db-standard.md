@@ -25,7 +25,7 @@ Etiketler: **Kanıtlı** (kod `yol:satır`, komut çıktısı ya da ölçüm), *
 |---|---|---|
 | `AsyncQuery` | `m_asyncSQL` worker | log + kuyruktan atılır; çağırana hiçbir şey dönmez |
 | `ReturnQuery` | `m_mainSQL` worker | log + atılır; sonuç `uiSQLErrno` ile döner, çağıran bakarsa görür |
-| `DirectQuery` | `m_directSQL`, çağıranın thread'inde, **retry yok** | log + `uiSQLErrno`; çoğu çağıran bakmıyor (ör. `game/char_change_empire.cpp:169`) |
+| `DirectQuery` | `m_directSQL`, çağıranın thread'inde, **retry yok** | log + `uiSQLErrno`; çoğu çağıran bakmıyor (ör. `game/char_change_empire.cpp:178`) |
 
 **`ChildLoop` retry akışı gerçekte nasıl işliyor (`AsyncSQL.cpp:370-471`):**
 - Worker `m_queue_query` doluysa uyanır (`:378-380`), `CopyQuery` hepsini `m_queue_query_copy`'ye taşır ve `count` =

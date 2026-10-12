@@ -260,5 +260,32 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   karşılaştırması yapılmadı, gold (0) ve `skill` (harcanmadı) korunması ayırt edici değil. Ayrıntı:
   `docs/worklog/2026-10-12-guild-master-change.md`.
 
+### RB-21 İmparatorluk değiştirme (Tincture of Kingdoms 71054, A-17 g6)
+- **Amaç:** hesapta yüklü bir loncada karakter varken imparatorluk değişmez; lonca kontrolü DB hatasında atlanmaz (fail-closed); yang,
+  71054 ve bekleme süresi yalnız başarıda alınır (`docs/worklog/2026-10-12-change-empire-g6.md`).
+- **Ön koşul:** yalnız fixture karakterleri olan bir hesap (imparatorluk hesap düzeyinde; Claude hesap açamıyor, izole `pr2b`/`pr2c`
+  kullanılır): lonca lideri bir `Alt`, loncasız bir `Ana` (500.000+ yang, 71054); geçici GOD gmlist (`/item`, `/makeguild`, quest'te
+  bekleme süresi sıfırlama). Önce consistent yedek ve fixture dışı parmak izleri (`player_index`, `guild*`, `change_empire`, `player`,
+  `item`, `quest`). Hata enjeksiyonu: kısa `LOCK TABLES player.guild_member WRITE` + yalnız `SELECT guild_id FROM guild_member WHERE
+  pid=…` için `KILL QUERY` (kilit süresince `guild_member`'a dokunan her oturum bekler; yalnız boşta test VM, başka client yok);
+  kilit tutucu süreli ve çıkışta sunucu tarafından `KILL CONNECTION`.
+- **Adımlar:** (a) Alt loncadayken Ana 71054'ü kullanır; (b) aynı adım enjeksiyonla; (c) Alt loncayı dağıtır, Ana normal değişim;
+  (d) relog. BEFORE'da (b) imparatorluğu değiştirirse AFTER'dan önce hesap imparatorluğu ve `change_empire` satırı geri alınır.
+- **Kanıt:** client mesajı, yang, 71054; `player_index.empire`, `change_empire`; game syslog `USE_ITEM Tincture of Kingdoms`,
+  `QUEST remove a item vnum 71054`; syserr `CHANGE_EMPIRE: guild check failed …`; SQL hata defteri `select.guild_member errno=1317`;
+  enjeksiyon logu (kesilen oturum ve pid'ler).
+- **PASS:** (a) ret 2, değişiklik yok; (b) AFTER'da 0: imparatorluk, yang, 71054 ve bekleme süresi aynı, tek `sys_err`, yalnız ilk slot
+  sorgusu kesilir; (c) 999, yang ve 71054 alınır; (d) kalıcı; fixture dışı parmak izleri aynı.
+- **Kanıtlamadığı:** NOT_DELIVERED ve PERMANENT sınıfları (birim testi kapsar); bekleme bayrağının DB'deki satırı (oyun içi davranışla
+  doğrulanır); boş slot / pid 0.
+- **İlk koşu (PR #34, 2026-10-12, BEFORE `3f37e9608`, AFTER exact `06b477feb`; tekrar ölçüt değil): PASS.** Fixture hesap 5 (`pr2c`;
+  testten önceki tek karakteri `SbC1` kullanıcı tarafından silinmişti), `RB21Ana`/`RB21Alt`, lonca `RB21Guild`. (a) BEFORE ve AFTER
+  ret 2. (b) BEFORE: 4 sorgu kesildi, 999, empire 3 → 1, `change_empire` satırı, 71054 alındı, yang 600.000 → 100.000; geri alındı.
+  AFTER: 1 sorgu kesildi, 0, `CHANGE_EMPIRE: guild check failed pid=30 checked=0 result=ambiguous errno=1317`, diyalog mesajsız
+  kapandı; empire 3, yang 600.000, 71054 yerinde. (c) AFTER 999, empire 3 → 1, 71054 alındı, yang 100.000; diyalog normal açıldı (A2
+  bekleme süresi yazmamıştı; DB'de bayrak satırı görülmedi, yalnız oyun içi kanıt). (d) kalıcı. SQL 1317 satırları (4 + 1) yalnız
+  enjeksiyondan; `[SLOW-GAME]` yok. Cleanup PASS, fixture dışı parmak izleri aynı, temizlik sonrası normal giriş PASS. Kanıt
+  `/root/acceptance/rb21/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
