@@ -4,8 +4,8 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#35](https://github.com/heyomert/metin2-development/pull/35) (draft; runtime'da test
-  edilen kod `1a10c04c4`; RB-22 runtime **PASS**, 2026-10-12/13)
+- **PR / commit:** [heyomert/metin2-development#35](https://github.com/heyomert/metin2-development/pull/35) (merge `e80cebd2f`,
+  2026-10-13; runtime'da test edilen kod `1a10c04c4`; RB-22 runtime **PASS**, 2026-10-12/13)
 
 ## Problem / hedef
 `player.change_name=1` olan karakter, seçim ekranında yeni ad seçmeden oynanamıyor (`introselect.py:376-382`,
@@ -90,7 +90,7 @@ Regresyon ailesi (§7): RB-01, RB-06, RB-15, RB-22
     kaldırıldı (0). Fixture dışı `player`/`item`/`quest`/`guild`/`guild_member`/`messenger_list`/diğer `player_index`/`account`/
     `log.change_name` parmak izleri başlangıçla aynı; hesap 5 depo kaydı değişmedi.
   - **Temizlik sonrası normal giriş PASS:** admin `LOGIN_BY_KEY` → karakter seçimi → `ENTERGAME: [SA]Admin`; syserr yalnız açılış.
-  - Test VM'de şu an PR #35 çifti (`1a10c04c4`) kurulu; `main`'de değil.
+  - Test VM'de PR #35 çifti (`1a10c04c4`) kurulu; merge `e80cebd2f` ile `main`'de.
 - **Runtime'da kanıtlanmayanlar (yalnız birim testi):** çift istek (gerçek client göndermiyor), AMBIGUOUS, 1062 duplicate (UNIQUE index
   yok), önbellek savunması (normal akışta erişilemez).
 - **Ayrı aday (d16 dışı, PR #35'i bloklamaz):** client dil dosyasında `SELECT_CHANGE_FAILURE_STRANGE_NAME` kırpık: `tr` yalnız `Bunu`,
