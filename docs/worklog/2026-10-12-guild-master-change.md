@@ -4,8 +4,8 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (game, db), server (quest)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#33](https://github.com/heyomert/metin2-development/pull/33) (draft, dal
-  `fix/d27-guild-master-shrink`; runtime'da test edilen exact head `3f37e9608`; RB-20 runtime **PASS**, 2026-10-12)
+- **PR / commit:** [heyomert/metin2-development#33](https://github.com/heyomert/metin2-development/pull/33) (merge `ccd3c448`,
+  2026-10-12; runtime'da test edilen exact head `3f37e9608`; RB-20 runtime **PASS**; fixture cleanup ve normal giriş PASS)
 
 **Bu PR d27'nin final çözümü değil.** Kalıcı ve küçük parçaları (S1–S5) alıyor; transaction/op-id gerektirenler aşağıda
 "Deferred" bölümünde açık kalıyor.
@@ -89,10 +89,58 @@ paketinden sonra; game bağlantısı tek worker, yenilemeler sırayla). CAS AMBI
 ## Deferred (transaction / op-id / D-8)
 - **a — yüzük iadesi / sonuç korelasyonu:** yüzük DB sonucundan bağımsız tüketiliyor; devir uygulanmazsa yüzük kaybolur.
 - **Quest bayrakları erken:** `change_guild_master.*` bayrakları istek gönderilince yazılıyor (`game/questlua_guild.cpp:407-413`).
-- **Hızlı çift kullanım:** ikinci istek CAS'ta reddedilir ama ikinci yüzük tüketilmiş olur.
-- **d27-b:** üç ifade tek transaction değil; yarım derece durumu (R1, R3 dahil).
+- **Hızlı çift kullanım:** DB gecikmesi sırasında hızlı ikinci Successor Ring kullanımı CAS tarafından reddedilse bile ikinci
+  yüzük tüketilebilir.
+- **d27-b:** üç ifade tek transaction değil; yarım derece durumu (R1, R3 dahil). InnoDB'ye geçiş ve transaction için doğru
+  referans `docs/engineering/db-standard.md` §7 adım 3–4 (şema yönetimi → ilk migration); A-28 karakter adı benzersizliği işi.
 - **D-8:** tüketim ile commit arasındaki pencere (`docs/engineering/db-standard.md`).
 - **R5** ve R1–R4.
+
+## Merge sonrası kararlar (2026-10-12, A-43 salt-okunur analizleri)
+Kod `ccd3c448` üzerinde okundu; bu bölümdeki hiçbir karar kod değiştirmedi.
+
+**Mevcut akış (yüzük ve istek):** quest `change_master` → `ChangeMasterTo` `GD::REQ_CHANGE_GUILD_MASTER`'ı game tamponuna yazar →
+quest `pc.remove_item(71099)` → item yok edilir, `GD::ITEM_DESTROY` aynı tampona (`change_guild_master.quest:44-45`,
+`game/item_manager.cpp:531-565`). Tampon io fazında yazılır, kısmi yazma mümkün; bağlantı koparsa `Reset()` gönderilmemiş baytları
+atar (`game/desc.cpp:266-297`, `game/desc_client.cpp:297-313`). db'de CAS `direct` bağlantıda senkron; yüzük DELETE'i önbellek
+`OnFlush` ile `main` worker'da (`db/Cache.cpp:45-62`); d29 tipi iade `AsyncQuery` ile `async` worker'da (`db/DBManager.cpp:89-157`).
+
+**(a) "Önce tüket + `item_award` iadesi" uygulanmayacak.** Failure matrix: kalıcı DELETE ile iade INSERT'i farklı DB yollarında,
+aralarında atomiklik ya da sıra garantisi yok. DELETE kalıcı olmazsa (db çökmesi, DELETE AMBIGUOUS ya da PERMANENT) ve iade
+yazılırsa yeniden başlatmadan sonra iki yüzük olur; bugün aynı DELETE hatası yüzüğü geri getirip kaybı telafi ediyor. Mevcut sıra
+(önce istek) ile "yalnız istek ulaştı" durumu da iadeyle dupe üretir. `item_award` teslimi idempotent değil: `taken_time`
+UPDATE'i asenkron ve sonucu yok sayılıyor (`db/ItemAwardManager.cpp:95-117`, `db/ClientManager.cpp:2630`), kaybolursa db yeniden
+başlatılınca tekrar teslim edilir (A-27). D27 isteğinde login yok; d29'da login'i game gönderiyor. db bağlantısı yokken istek
+düşürülüyor (`game/desc_client.cpp:241-245`), bu yolda db tarafı iade de mümkün değil. Mevcut kayıp açığını daha tehlikeli bir
+dupe açığına çevirmemek için reddedildi; tam çözüm sonraki 2b / InnoDB / işlem korelasyonu çalışmasına bağlı. Karşılaştırılan diğer
+seçenekler (sonuç gelince tüketme, rezerve item + sonuç ACK, db'nin item satırını devirle birlikte yönetmesi, işlem defteri) paket
+ya da şema değişikliği istiyor ve D-8 / 2b ile iç içe; bu turda uygulanmadı.
+
+**(b) uykuda, çözülmedi.** Bayraklar sonuçtan önce yazılıyor ama bugün davranış üretmiyor: quest bütün değerleri 0 geçiyor
+(`change_master(s, 40, 0, 0, 0, true)`); `be_other_leader` yalnız 6. argüman false iken okunuyor (`questlua_guild.cpp:386-389`);
+`be_other_member` yalnız `LC_IsCanada()` dalında okunuyor, o fonksiyon her zaman false (`game/locale_service.cpp:1329`);
+`resign_limit` hiçbir yerde okunmuyor. Quest değerleri ya da argümanları değişirse yeniden değerlendirilmeli.
+
+**(c) açık; game tarafı pending (G) incelendi, uygulanmadı.** DB gecikmesi sırasında hızlı ikinci Successor Ring kullanımı CAS
+tarafından reddedilse bile ikinci yüzük tüketilebilir. G (istek beklerken ikinci kullanımı game'de reddetmek) yalnız aynı
+çekirdekteki dar durumu kapsıyor; (a)'yı, çekirdek değişimini, AMBIGUOUS/R5'i ve zaman aşımından uzun DB beklemelerini kapsamıyor.
+Güvenli bir G için gerekenler: `CGuild` içinde pending, yenilemenin bütün çıkışlarında `from`/`to` korelasyonlu temizleme
+(ACK geldiğinde değil, bellek yenilendiğinde), db yeniden bağlanınca temizleme (ACK kaybolabilir; db loncayı tanımıyorsa ACK hiç
+gelmez), monoton zaman aşımı (değeri kanıtla seçilemiyor: RB-20'de 31,9 sn bekleme ölçüldü), quest'te yeni dönüş kodu ve 15
+`translate*.lua` dosyasında yeni mesaj, birim testi ve RB-20 tekrarı. Bu maliyet kapsadığı dar residual için şu aşamada uygun
+görülmedi.
+
+**R1–R3 küçük iş değil.**
+- R1: `SaveMember`'dan dereceyi çıkarmak DB geri yazımını keser ama bellekteki derece `GD::GUILD_CHANGE_MEMBER_DATA` ile diğer
+  çekirdeklere de yayılıyor: `OfferExp` (`game/guild.cpp:993-1001`), her seviye atlamada `LevelChange` (`:1622-1639`) ve
+  `ChangeMemberGrade` (`:1209-1217`); karşı çekirdekte `ChangeMemberData` dereceyi belleğe yazıyor (`:1659-1668`).
+- R2: `RequestDisband` `dwInfo=0` gönderiyor ve db sonucundan önce arsayı temizliyor (`game/guild.cpp:1028-1040`); db
+  `GuildDisband` master doğrulamadan asenkron DELETE'ler çalıştırıyor (`db/ClientManagerGuild.cpp:115-133`).
+- R3: üye silmeyi `DirectQuery`'ye almak db ana thread'ini blokluyor (RB-20'de kilitle 31,9 sn duruş), oyuncu tetiklemeli bir
+  yol (A-41 yüzeyi); `DirectQuery` tekrar denemiyor, `AsyncQuery` geçici hatayı tekrar deniyor → yeni bir hata yolu.
+
+**Yan bulgu (Unverified, A-44):** `ITEM_DESTROY` başlığı soket kontrolü olmadan tampona yazılıyor, gövdesi soket yoksa düşüyor;
+yeniden bağlanma sonrası etkisi doğrulanmadı.
 
 ## Etki analizi (change-impact)
 ```text
@@ -180,6 +228,11 @@ Regresyon ailesi (§7): RB-01, RB-06, RB-16, RB-20
   gerçek yarışta `guild_id` filtresi (runtime yalnız başka loncaya yan etki olmadığını gösteriyor); gold (0 kaldı) ve sıfırdan
   farklı skill alanının korunması (beceri harcanmadı, `skill` sıfır); **A-43'ün hiçbir maddesi** (a iade/korelasyon, b erken
   bayraklar, c çift kullanım kaybı, d27-b atomiklik, D-8, R1–R5) bu koşuyla kapanmadı.
+- **Fixture cleanup (test VM, 2026-10-12): PASS.** Servis durduruldu, consistent yedek `m2dev-20261012T104415Z`; yalnız fixture
+  kimlikleriyle: gmlist 3, `player` 3 (pid 27–29), `item` 5, `quest` 91, lonca 13 (+3 üye, 15 derece), `player_index`'te 3 slot
+  sıfırlandı (hesaplar ve diğer karakterleri duruyor), `mark_index`'ten `13 1` satırı (`mark_0.tga` değişmedi). Fixture dışı
+  `guild`/`guild_member`/`guild_grade`/`player`/`item`/`account` parmak izleri öncesiyle aynı; normal client girişi (pr2a) PASS;
+  yeni syserr ve `sql_failures` yok. Kanıt `/root/acceptance/d27/cleanup/`; RB-20 kanıtı, yedekler ve önceki binary çifti tutuluyor.
 
 ## Bir dahaki sefere tuzaklar
 - `affected_rows` değişen satırdır: "değeri aynı" ile "satır yok" ayrılamaz; CAS'ta tam, derece UPDATE'inde değil.
