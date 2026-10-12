@@ -4,8 +4,8 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (game)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#34](https://github.com/heyomert/metin2-development/pull/34) (draft; runtime'da test
-  edilen kod `06b477feb`; RB-21 runtime **PASS**, 2026-10-12)
+- **PR / commit:** [heyomert/metin2-development#34](https://github.com/heyomert/metin2-development/pull/34) (merge `bae616586`,
+  2026-10-12; runtime'da test edilen kod `06b477feb`; RB-21 runtime **PASS**)
 
 ## Problem / hedef
 İmparatorluk değiştirme (Tincture of Kingdoms 71054 ya da NPC, `change_empire.quest`) hesabın imparatorluğunu değiştiriyor
@@ -90,7 +90,7 @@ Regresyon ailesi (§7): RB-01, RB-06, RB-21
     girişi (admin) PASS.
   - Hesap 5'in testten önceki tek karakteri `SbC1`, test başlamadan kullanıcı tarafından oyun içinden silindi (temizliğin parçası değil);
     başlangıç durumu `before/s00` kaydında ve yedeklerde.
-  - Test VM'de şu an PR #34 çifti (`06b477feb`) kurulu; `main`'de değil.
+  - Test sırasında test VM'de PR #34 çifti (`06b477feb`) kuruluydu; o an `main`'de değildi (merge `bae616586`).
 - **Runtime'da kanıtlanmayanlar:** NOT_DELIVERED ve PERMANENT sınıfları üretilmedi (birim testi kapsıyor; runtime'da yalnız
   AMBIGUOUS 1317); `next_use_time` bekleme bayrağı yalnız oyun içi davranışla doğrulandı (A2'den sonra A3'te diyalog normal açıldı),
   B2 sonrası servis durdurulmuş DB'deki `quest` tablosunda bu bayrağın satırı görülmedi (A3 sonrası ayrıca bakılmadı) — DB kanıtı yok; boş slot ve pid 0 davranışı değişmediği
