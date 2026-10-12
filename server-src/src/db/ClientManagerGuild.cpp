@@ -248,10 +248,11 @@ void CClientManager::GuildChangeMaster(TPacketChangeGuildMaster* p)
 {
 	if (CGuildManager::instance().ChangeMaster(p->dwGuildID, p->idFrom, p->idTo) == true)
 	{
+		// The ACK names the two members so every core can refresh them (common/guild_master_change.h); same layout
 		TPacketChangeGuildMaster packet;
 		packet.dwGuildID = p->dwGuildID;
-		packet.idFrom = 0;
-		packet.idTo = 0;
+		packet.idFrom = p->idFrom;
+		packet.idTo = p->idTo;
 
 		ForwardPacket(DG::ACK_CHANGE_GUILD_MASTER, &packet, sizeof(packet));
 	}

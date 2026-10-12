@@ -2,6 +2,7 @@
 #define __INC_GUILD_H
 
 #include "skill.h"
+#include "common/guild_master_change.h"
 
 // Forward declaration removed - SQLMsg is now defined in libsql/AsyncSQL.h
 struct _SQLMsg;
@@ -210,6 +211,7 @@ class CGuild
 		void		SendLogoutPacket(LPCHARACTER ch, uint32_t pid);
 		void		SendGuildInfoPacket(LPCHARACTER ch);
 		void		SendGuildDataUpdateToAllMember(SQLMsg* pmsg);
+		void		ApplyMasterChangeRefresh(const guild_master_change::SRefresh& r, DWORD dwFrom, DWORD dwTo);
 
 		void		Load(DWORD guild_id);
 		void		SaveLevel();
@@ -370,6 +372,7 @@ class CGuild
 		void LoadGuildMemberData(SQLMsg* pmsg);
 
 		void __P2PUpdateGrade(SQLMsg* pmsg);
+		void __RefreshMemberGrade(DWORD pid, bool bInDB, BYTE bDBGrade);
 
 		typedef std::map<DWORD, TGuildWar> TEnemyGuildContainer;
 		TEnemyGuildContainer m_EnemyGuild;

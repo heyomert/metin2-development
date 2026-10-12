@@ -2,6 +2,8 @@
 #define __GUILD_MANAGER_H
 
 class CGuild;
+struct _SQLMsg;
+typedef struct _SQLMsg SQLMsg;
 struct TGuildCreateParameter;
 
 #define GUILD_SYMBOL_FILENAME	"guild_symbol.tga"
@@ -75,9 +77,11 @@ class CGuildManager : public singleton<CGuildManager>
 		int		GetDisbandDelay();
 		int		GetWithdrawDelay();
 
-		void		ChangeMaster(DWORD dwGID);
+		void		ChangeMaster(DWORD dwGID, DWORD dwFrom, DWORD dwTo);
 
 	private:
+		void		OnChangeMasterRefresh(SQLMsg* pmsg, DWORD dwGID, DWORD dwFrom, DWORD dwTo);
+
 		typedef std::map<DWORD, CGuild*> TGuildMap;	
 		TGuildMap m_mapGuild;
 

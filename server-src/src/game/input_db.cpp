@@ -2227,7 +2227,7 @@ bool CInputDB::Process(LPDESC d, const void * orig, int bytes, int & r_iBytesPro
 
 void CInputDB::GuildChangeMaster(TPacketChangeGuildMaster* p)
 {
-	CGuildManager::instance().ChangeMaster(p->dwGuildID);
+	CGuildManager::instance().ChangeMaster(p->dwGuildID, p->idFrom, p->idTo);
 }
 
 void CInputDB::DetailLog(const TPacketNeedLoginLogInfo* info)

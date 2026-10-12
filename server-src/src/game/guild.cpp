@@ -2160,6 +2160,10 @@ bool CGuild::ChangeMasterTo(DWORD dwPID)
 {
 	if ( GetMember(dwPID) == NULL ) return false;
 
+	// The master itself is not a new master: refused here, so the quest does not consume the ring
+	if (dwPID == GetMasterPID())
+		return false;
+
 	TPacketChangeGuildMaster p;
 	p.dwGuildID = GetID();
 	p.idFrom = GetMasterPID();
@@ -2178,6 +2182,78 @@ void CGuild::SendGuildDataUpdateToAllMember(SQLMsg* pmsg)
 	{
 		SendGuildInfoPacket(*iter);
 		SendAllGradePacket(*iter);
+	}
+}
+
+// After a master change request (CGuildManager::OnChangeMasterRefresh): memory takes the master and the two members'
+// grades the DB holds, all in this one call. Nothing is written to the DB and nothing is sent to other cores: every core
+// gets the ACK and refreshes itself.
+void CGuild::ApplyMasterChangeRefresh(const guild_master_change::SRefresh& r, DWORD dwFrom, DWORD dwTo)
+{
+	if (m_data.master_pid != r.dwMaster)
+		sys_log(0, "GUILD_CHANGE_MASTER: guild=%u master %u -> %u", GetID(), m_data.master_pid, r.dwMaster);
+
+	m_data.master_pid = r.dwMaster;
+
+	if (guild_master_change::KnowsMembers(dwFrom, dwTo))
+	{
+		__RefreshMemberGrade(dwFrom, r.bFrom, r.bFromGrade);
+		__RefreshMemberGrade(dwTo, r.bTo, r.bToGrade);
+
+		const uint32_t dwAnomalies = guild_master_change::Anomalies(r, dwFrom, dwTo);
+
+		if (dwAnomalies != guild_master_change::ANOMALY_NONE)
+			sys_err("GUILD_CHANGE_MASTER: inconsistent DB state guild=%u master=%u from=%u(%d:%u) to=%u(%d:%u) anomalies=0x%x",
+					GetID(), r.dwMaster, dwFrom, r.bFrom, r.bFromGrade, dwTo, r.bTo, r.bToGrade, dwAnomalies);
+		else if (guild_master_change::OtherMaster(r, dwFrom, dwTo))
+			sys_log(0, "GUILD_CHANGE_MASTER: guild=%u master is %u, neither %u nor %u (a later change)", GetID(), r.dwMaster,
+					dwFrom, dwTo);
+	}
+	else
+		// A db built before this change: game and db are installed as a pair, so this is a deployment error
+		sys_err("GUILD_CHANGE_MASTER: ACK without members guild=%u (db/game version mismatch), grades not refreshed", GetID());
+
+	SendGuildDataUpdateToAllMember(NULL);
+}
+
+void CGuild::__RefreshMemberGrade(DWORD pid, bool bInDB, BYTE bDBGrade)
+{
+	TGuildMemberContainer::iterator it = m_member.find(pid);
+	BYTE grade = 0;
+
+	if (!guild_master_change::RefreshedGrade(it != m_member.end(), bInDB, bDBGrade, grade))
+	{
+		// Membership is not this flow's: a member is never added or removed here
+		if (it != m_member.end())
+			sys_err("GUILD_CHANGE_MASTER: member %u of guild %u has no DB row, memory kept", pid, GetID());
+		else if (bInDB)
+			sys_err("GUILD_CHANGE_MASTER: member %u of guild %u is not in memory, not added", pid, GetID());
+
+		return;
+	}
+
+	if (it->second.grade == grade)
+		return;
+
+	it->second.grade = grade;
+
+	TPacketGCGuild pack;
+	pack.header = GC::GUILD;
+	pack.length = sizeof(pack)+5;
+	pack.subheader = GuildSub::GC::CHANGE_MEMBER_GRADE;
+
+	TGuildMemberOnlineContainer::iterator itOnline = m_memberOnline.begin();
+
+	while (itOnline != m_memberOnline.end())
+	{
+		LPDESC d = (*(itOnline++))->GetDesc();
+
+		if (!d)
+			continue;
+
+		d->BufferedPacket(&pack, sizeof(pack));
+		d->BufferedPacket(&pid, sizeof(pid));
+		d->Packet(&grade, sizeof(grade));
 	}
 }
 

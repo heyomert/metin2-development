@@ -229,5 +229,36 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   UNVERIFIED:** 63 sn kesintide 2a geçici hata yolu sorguları yerinde tekrar etti, PLAYER sorgusu sonunda başarılı; FAILED
   tetiklenemedi. Client her seçimde `LOGIN_BY_KEY` ile yeniden bağlanıyor (`LoginData` yenilenir). Ayrıntı worklog'da.
 
+### RB-20 Lonca liderliği devri (Successor Ring 71099, A-17 d27)
+- **Amaç:** devir bir kez uygulanır, yüzük bir kez tüketilir; ACK sonrası lonca verisi (seviye, exp, beceri) sıfırlanmaz; bütün
+  çekirdeklerde lider ve iki derece DB ile aynı olur; kendine devir reddedilir (`docs/worklog/2026-10-12-guild-master-change.md`).
+- **Ön koşul:** test loncası; lider ve seviye ≥ 40 bir üye aynı çekirdekte çevrimiçi; mümkünse başka çekirdekte çevrimiçi üçüncü
+  bir üye. Lidere iki adet 71099 (`ANTI_GIVE`: GM `/i` ya da onaylı DB item satırı). Başlamadan önce `guild` (master, level,
+  exp, skill), `guild_member` (pid, grade) ve liderin 71099 sayısı kaydedilir; `m2dev-backup consistent`.
+- **Adımlar:** (a) yüzükle üyeye devir; (b) iki client'ta ve üçüncü üyede lonca paneli; (c) devirden sonra lonca seviyesi, exp ve
+  beceriler; (d) eski lider kalan yüzüğü kullanır (artık lider değil); (e) yeni lider kendi adını girer; (f) relog ve servis
+  yeniden başlatma sonrası kalıcılık.
+- **Kanıt:** db syslog `GUILD_CHANGE_MASTER: applied guild=… from=… to=…` ve iki `grade=… changed=…`; game syslog
+  `GUILD_CHANGE_MASTER: guild=… master … -> …` her çekirdekte; syserr'de `GUILD_CHANGE_MASTER: inconsistent`, `refresh failed`,
+  `ACK without members` yok; DB `guild.master`, `guild_member.grade`; liderin 71099 sayısı; `guild` seviye/exp/skill önce = sonra.
+- **PASS:** (a) DB master = üye, üye derece 1, eski lider 15; tam bir yüzük eksildi. (b) panellerde yeni lider ve dereceler,
+  üçüncü üyenin çekirdeğinde de. (c) değişmedi. (d) "lider değil" mesajı, yüzük duruyor, DB değişmedi. (e) quest reddeder, yüzük
+  duruyor. (f) lider ve dereceler kalıcı.
+- **Kanıtlamadığı:** bayat ikinci istek (CAS 0 satır) gerçek client ile güvenilir üretilemez (ms penceresi; kanıt birim testi +
+  kod); AMBIGUOUS ve R5; R1–R3 yarışları; yüzük iadesi ve bayrak korelasyonu (deferred, A-43).
+- **İlk koşu (PR #33, 2026-10-12, BEFORE `c5c20caa3`, AFTER exact head `3f37e9608`; tekrar ölçüt değil): PASS.** Ön koşulda
+  yüzük karakterin kendisine `/item 71099` ile verildi (geçici gmlist GOD; tek tek). (a) BEFORE: aynı anda iki `QUEST remove`
+  satırı, 0 yüzük; AFTER: bir silme, 1 yüzük; DB master = üye, üye 1, eski lider 15; ACK anında `GUILD: loading guild id` BEFORE'da
+  dört çekirdekte var, AFTER'da yok. (b) AFTER'da üye listesi ve "Savaş İlanı" düğmesi relogsuz yeni lidere geçti (BEFORE'da relog
+  gerekti); dört çekirdek aynı anda `master 27 -> 28`; `/gstate` core3 ve core1'de DB ile aynı. (c) seviye 2 / exp / skill_point /
+  ladder_point önce = sonra. (d) "lider değil", yüzük durdu. (e) quest reddetti, yüzük durdu. (f) relog ve R3 sonrası DB, bellek,
+  client ve yüzük sayıları aynı. Ek adım (yalnız AFTER): 40 sn `SELECT … FOR UPDATE` + ROLLBACK ile bayat ikinci istek → db
+  `not applied … (master is no longer from)`, üçüncü üyenin derecesi değişmedi, ikinci yüzük yine tüketildi (A-43 c, açık); kilit
+  db syserr'e `[SLOW-DB] … 31857 ms family=update.guild` ve `heart_idle losing 31 seconds` yazdı: kontrollü test yan etkisi
+  (timeout/bağlantı kaybı/AMBIGUOUS yok, CAS APPLIED). Fixture dışı `guild`/`guild_member`/`guild_grade` parmak izleri her adımda
+  aynı; normal yolda yeni syserr ve `sql_failures` yok. Kanıtlamadığı aynen geçerli; ayrıca bayat yarışın BEFORE kontrollü
+  karşılaştırması yapılmadı, gold (0) ve `skill` (harcanmadı) korunması ayırt edici değil. Ayrıntı:
+  `docs/worklog/2026-10-12-guild-master-change.md`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
