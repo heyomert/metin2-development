@@ -287,5 +287,30 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   enjeksiyondan; `[SLOW-GAME]` yok. Cleanup PASS, fixture dışı parmak izleri aynı, temizlik sonrası normal giriş PASS. Kanıt
   `/root/acceptance/rb21/`.
 
+### RB-22 Karakter seçiminde zorunlu isim değiştirme (`change_name=1`, A-17 d16)
+- **Amaç:** bayraklı karakter seçilmeden önce yeni ad ister; ad yalnız DB'ye gerçekten yazıldığında "değişti" denir; başarısız
+  yazımda bayrak korunur ve tekrar denenebilir (`docs/worklog/2026-10-13-select-rename-d16.md`).
+- **Ön koşul:** izole fixture hesabı (Claude hesap açamıyor; `pr2b`/`pr2c`), client'tan açılmış bir karakter; `change_name=1`
+  **servis dururken** verilir (önbelleği canlı karakterde bayrak yok sayılır). Hata enjeksiyonu: yalnız hedef ada geçişi reddeden
+  `BEFORE UPDATE ON player` trigger'ı (`DELIMITER` içeren dosyadan), kullanmadan önce fixture satırında doğrulanır. Önce consistent
+  yedek ve fixture dışı parmak izleri.
+- **Adımlar:** (a) karakter → Başla: isim penceresi; (b) başka karakterin adı; (c) trigger'ın reddettiği ad, ardından Başla;
+  (d) trigger kaldırılır, aynı adla tekrar; (e) Başla → oyun; (f) relog.
+- **Kanıt:** client mesajı, listedeki ad, oyundaki ad; `player.name`, `player.change_name`; db syserr
+  `CHANGE_NAME_SELECT: failed …`; db SQL hata defteri `update.player errno=1644`; game `name must be changed`, `[PLAYER_LOAD]`,
+  `ENTERGAME`.
+- **PASS:** (a) pencere açılır; (b) "ad kullanımda", DB değişmez; (c) AFTER'da hata mesajı, liste ve DB eski ad, bayrak 1, Başla
+  pencereyi yeniden açar; (d) "değişti", DB yeni ad ve bayrak 0; (e) oyunda yeni ad; (f) yeni ad kalıcı, pencere açılmaz;
+  fixture dışı parmak izleri aynı.
+- **Kanıtlamadığı:** çift istek (gerçek client göndermiyor), AMBIGUOUS, 1062 duplicate (UNIQUE index yok, A-28), önbellek savunması
+  (normal akışta erişilemez) — yalnız birim testi; ad anahtarlı yan etkiler (messenger, log; A-46).
+- **İlk koşu (PR #35, 2026-10-12/13, BEFORE `06b477feb`, AFTER exact `1a10c04c4`; tekrar ölçüt değil): PASS.** Fixture hesap 5
+  (`pr2c`), `D16Char` (pid 32), trigger yalnız `D16Fail`. (a) ikisinde de açıldı. (b) ikisinde de "ad kullanımda". (c) BEFORE:
+  UPDATE başarısız, client "ad değiştirildi", listede sahte `D16Fail`, DB `D16Char` + bayrak 1, Başla → game seçimi cevapsız
+  reddetti, yükleme ekranında takıldı. AFTER: hata mesajı (dil dosyasında kırpık metin, A-45), liste `D16Char`, DB `D16Char` +
+  bayrak 1, Başla pencereyi açtı, `CHANGE_NAME_SELECT: failed pid=32 … errno=1644 affected=0`. (d) AFTER "değişti", DB `D16Fail` +
+  bayrak 0. (e) `ENTERGAME: D16Fail`. (f) kalıcı. SQL 1644 satırları (1 + 1) yalnız trigger'dan. Cleanup PASS, fixture dışı parmak
+  izleri aynı, temizlik sonrası normal giriş PASS. Kanıt `/root/acceptance/d16/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

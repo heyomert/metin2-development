@@ -7,6 +7,7 @@
 #include "Config.h"
 #include "QID.h"
 #include "Cache.h"
+#include "common/select_rename_result.h"
 
 extern std::string g_stLocale;
 extern bool CreatePlayerTableFromRes(MYSQL_RES * res, TPlayerTable * pkTab);
@@ -466,6 +467,14 @@ void CClientManager::QUERY_CHANGE_NAME(CPeer * peer, DWORD dwHandle, TPacketGDCh
 {
 	char queryStr[QUERY_MAX_LEN];
 
+	// Not a normal state (see select_rename::RefuseCached): the cached table would keep the old name
+	if (select_rename::RefuseCached(GetPlayerCache(p->pid) != NULL))
+	{
+		sys_err("CHANGE_NAME_SELECT: refused pid=%u step=cache (player cache present)", p->pid);
+		peer->EncodeHeader(DG::PLAYER_CREATE_FAILED, dwHandle, 0);
+		return;
+	}
+
 	if (g_stLocale == "sjis")
 		snprintf(queryStr, sizeof(queryStr),
 				"SELECT COUNT(*) as count FROM player%s WHERE name='%s' collate sjis_japanese_ci AND id <> %u", 
@@ -498,10 +507,22 @@ void CClientManager::QUERY_CHANGE_NAME(CPeer * peer, DWORD dwHandle, TPacketGDCh
 		return;
 	}
 
+	// Only a character that still has to be renamed: a repeated request finds change_name 0 and changes nothing
 	snprintf(queryStr, sizeof(queryStr),
-			"UPDATE player%s SET name='%s',change_name=0 WHERE id=%u", GetTablePostfix(), p->name, p->pid);
+			"UPDATE player%s SET name='%s',change_name=0 WHERE id=%u AND change_name=1", GetTablePostfix(), p->name, p->pid);
 
 	auto pMsg0 = CDBManager::instance().DirectQuery(queryStr, SQL_PLAYER);
+
+	const select_rename::EReply eReply = select_rename::AfterUpdate(pMsg0->eResult == ESQLResult::APPLIED,
+			pMsg0->Get()->uiAffectedRows, pMsg0->eResult == ESQLResult::PERMANENT && pMsg0->uiSQLErrno == ER_DUP_ENTRY);
+
+	if (eReply != select_rename::REPLY_CHANGED)
+	{
+		sys_err("CHANGE_NAME_SELECT: failed pid=%u step=update result=%s errno=%u affected=%u", p->pid,
+				SQLResultName(pMsg0->eResult), pMsg0->uiSQLErrno, pMsg0->Get()->uiAffectedRows);
+		peer->EncodeHeader(eReply == select_rename::REPLY_ALREADY ? DG::PLAYER_CREATE_ALREADY : DG::PLAYER_CREATE_FAILED, dwHandle, 0);
+		return;
+	}
 
 	TPacketDGChangeName pdg;
 	peer->EncodeHeader(DG::CHANGE_NAME, dwHandle, sizeof(TPacketDGChangeName));

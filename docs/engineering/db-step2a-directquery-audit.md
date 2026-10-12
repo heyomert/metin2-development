@@ -32,7 +32,7 @@ thread id'yi değiştirmiyor (D1'de ikinci ve üçüncü çağrı da hemen dönd
 - `uiInsertID` = **bu bağlantıdaki önceki başarılı INSERT'in id'si** (D4/D5: `equals_earlier_insert=1`).
 - `pSQLResult = NULL`, `uiNumRows = 0`: SELECT çağıranları başarısızlığı "satır yok" olarak görür.
 - `mysql_fetch_row(NULL)` 0 döner (`mariadb_lib.c:3137-3140`); `row[0]` okuyan çağıran **çöker**.
-- **Hiçbir `DirectQuery` çağıranı `uiSQLErrno` okumuyor** (tek okuyan `db/ClientManagerLogin.cpp:137`, ReturnQuery).
+- **Hiçbir `DirectQuery` çağıranı `uiSQLErrno` okumuyor** (tek okuyan `db/ClientManagerLogin.cpp:138`, ReturnQuery).
 - Bazı çağıranlar `(uint32_t)-1`'i zaten kontrol ediyor (upstream'de kısmi düzeltme): `game/guild.cpp:1063`,
   `db/ClientManager.cpp:753, 1799`, `db/ClientManagerPlayer.cpp:1090, 1142`, `db/GuildManager.cpp:1070, 1296`,
   `db/Marriage.cpp:107, 147, 193, 237` (ve ReturnQuery yolunda `game/db.cpp:454`).
@@ -110,9 +110,9 @@ etkisiz · **B** açılış (açılmazsa süreç çıkar ya da eksik açılır).
 | d11 | `db/ClientManagerGuild.cpp:36, 41` | `GuildAddMember` | insert/select.guild_member | W/R | lonca | rows==0 → return | üye eklenmez, game'e paket gitmez | V | Düşük |
 | d12 | `db/ClientManagerHorseName.cpp:11` | `UpdateHorseName` | replace.horse_name | W | kozmetik | yok | ad yazılmaz, diğer çekirdeklere yine iletilir | S | Düşük |
 | d13 | `db/ClientManagerHorseName.cpp:22` | `AckHorseName` | select.horse_name | R | kozmetik | rows | boş ad | V | Düşük |
-| d14 | `db/ClientManagerLogin.cpp:151` | `RESULT_LOGIN_BY_KEY` (player_index yok) | select.player_index | R | hesap | rows==0 → INSERT (ReturnQuery) | gerçekten var olan index'e INSERT dener → kalıcı hata | V | Düşük |
-| d15 | `db/ClientManagerLogin.cpp:477` | `QUERY_CHANGE_NAME` | select.player | R | karakter | rows, `pSQLResult` | `PLAYER_CREATE_FAILED` | G | Düşük |
-| d16 | `db/ClientManagerLogin.cpp:504` | `QUERY_CHANGE_NAME` | update.player | W | karakter | yok | game'e **başarı**; DB'de ad değişmez (bir sonraki girişte yine sorulur) | S | Orta |
+| d14 | `db/ClientManagerLogin.cpp:152` | `RESULT_LOGIN_BY_KEY` (player_index yok) | select.player_index | R | hesap | rows==0 → INSERT (ReturnQuery) | gerçekten var olan index'e INSERT dener → kalıcı hata | V | Düşük |
+| d15 | `db/ClientManagerLogin.cpp:486` | `QUERY_CHANGE_NAME` | select.player | R | karakter | rows, `pSQLResult` | `PLAYER_CREATE_FAILED` | G | Düşük |
+| d16 | `db/ClientManagerLogin.cpp:514` | `QUERY_CHANGE_NAME` | update.player | W | karakter | yok | game'e **başarı**; DB'de ad değişmez (bir sonraki girişte yine sorulur) | S | Orta |
 | d17 | `db/ClientManagerPlayer.cpp:834, 868` | `__QUERY_PLAYER_CREATE` | select.player_index, select.player | R | hesap | rows, `pSQLResult` | `PLAYER_CREATE_FAILED` | G | Düşük |
 | d18 | `db/ClientManagerPlayer.cpp:926` | `__QUERY_PLAYER_CREATE` | insert.player | W | **hesap/karakter** | `aff <= 0` (uint32) | `aff=~0` geçer, `player_id = ins` = **önceki karakterin id'si** (D4/D5) | **S (sahiplik)** | **Kritik** |
 | d19 | `db/ClientManagerPlayer.cpp:941, 948` | `__QUERY_PLAYER_CREATE` | update.player_index, delete.player | W | hesap | `aff <= 0` | `aff=~0` geçer → **`CREATE_SUCCESS` stale id ile** (D4); DB açıksa `player_index` başka karaktere bağlanır (D5) | **S (sahiplik)** | **Kritik** |
@@ -194,7 +194,8 @@ dalı runtime UNVERIFIED (kesintide 2a tekrar denemesi sorguyu tamamladı).
 | d11 lonca üye ekleme | **düzeltilmedi.** Yalnız savunma katmanı: `guild_id = 0` reddediliyor (`fix/a17-g11-guild-create`). INSERT sonucu hâlâ okunmuyor; ardından gelen SELECT yetkili (başarısız SELECT 2a'da 0 satır → paket gitmez). Açık: sıfır olmayan ama `guild`'de olmayan id savunması yok (kanıtlanmış problem değil, hardening adayı); normal kurulumda üyelik INSERT'i başarısız olursa ücret alınmış üyesiz lonca → A-27 | kod |
 | d1, d5, d20, d26, d34, g12, d29'un INSERT kontrolü | zaten güvenliydi (`== 0` da kontrol ediliyordu), değişmedi (d29'un iadesi için aşağıdaki satır) | kod |
 | g19 isim değiştirme | **güvenli hata** (`fix/a17-change-name`): UPDATE `APPLIED` + 1 satır değilse dönüş 6; item, bekleme süresi, messenger ve log korunur; AMBIGUOUS de 6 (oyuncu lehine) | test VM uçtan uca (önce: item kaybı) + `tools/change-name/test-change-name-logic.cpp` |
-| d2, d16, d12, d21, g4, g9 | **değişmedi:** sonuç hiç okunmuyor | → A-17 çağıran işi |
+| d16 karakter seçiminde isim değiştirme | **güvenli hata (PR #35):** UPDATE `AND change_name=1` (compare-and-set); yalnız `APPLIED` + 1 satır başarı; APPLIED + 0, NOT_DELIVERED, PERMANENT ve AMBIGUOUS `PLAYER_CREATE_FAILED` (bayrak 1 kalır), 1062 `PLAYER_CREATE_ALREADY` (UNIQUE sonrası); oyuncu önbelleği varsa ret; tek `sys_err` | `tools/change-name/test-select-rename-result.cpp` + RB-22 runtime PASS (2026-10-12/13, test edilen kod `1a10c04c4`) |
+| d2, d12, d21, g4, g9 | **değişmedi:** sonuç hiç okunmuyor | → A-17 çağıran işi |
 | d27 lonca liderliği devri | **kısmi (SHRINK, PR #33 merge `ccd3c448`):** lider UPDATE'i compare-and-set (`AND master=from`); dereceler yalnız CAS `APPLIED` + 1 satırda ve `guild_id` filtresiyle; SQL hatası `sys_err`, derece UPDATE'inde 0 değişen satır hata sayılmaz (`client_flag=0`); ACK her durumda gider ve game DB'den yeniler (`Load()` sıfırlaması kalktı). **Açık (A-43):** üç ifade atomik değil (d27-b), AMBIGUOUS CAS sonrası yenileme eski değeri okuyabilir (R5), yüzük sonuçtan bağımsız tüketiliyor (A-43 a/c), D-8 | `tools/guild/test-guild-master-change.cpp` + kod + RB-20 runtime PASS (2026-10-12, test edilen head `3f37e9608`) |
 | g18 ad kontrolü (SELECT hatası) | **güvenli hata** (`fix/a17-change-name`): okunamayan sayım dönüş 6, "ad boş" sayılmıyor. **Kalan:** aynı anda aynı adı seçen iki oyuncu (`player.name` `UNIQUE` değil) | aynı |
 | g6 imparatorluk değiştirme | **güvenli hata (PR #34):** `guild_member` SELECT'i `APPLIED` değilse `ChangeEmpire` 0 döner (quest yang, 71054 ve bekleme süresini almaz) ve tek `sys_err` yazar; çalışan SELECT'lerin anlamı (yetim satır dahil) değişmedi | `tools/change-empire/test-change-empire-guard.cpp` + RB-21 runtime PASS (2026-10-12, test edilen kod `06b477feb`) |
