@@ -246,6 +246,19 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   duruyor. (f) lider ve dereceler kalıcı.
 - **Kanıtlamadığı:** bayat ikinci istek (CAS 0 satır) gerçek client ile güvenilir üretilemez (ms penceresi; kanıt birim testi +
   kod); AMBIGUOUS ve R5; R1–R3 yarışları; yüzük iadesi ve bayrak korelasyonu (deferred, A-43).
+- **İlk koşu (PR #33, 2026-10-12, BEFORE `c5c20caa3`, AFTER exact head `3f37e9608`; tekrar ölçüt değil): PASS.** Ön koşulda
+  yüzük karakterin kendisine `/item 71099` ile verildi (geçici gmlist GOD; tek tek). (a) BEFORE: aynı anda iki `QUEST remove`
+  satırı, 0 yüzük; AFTER: bir silme, 1 yüzük; DB master = üye, üye 1, eski lider 15; ACK anında `GUILD: loading guild id` BEFORE'da
+  dört çekirdekte var, AFTER'da yok. (b) AFTER'da üye listesi ve "Savaş İlanı" düğmesi relogsuz yeni lidere geçti (BEFORE'da relog
+  gerekti); dört çekirdek aynı anda `master 27 -> 28`; `/gstate` core3 ve core1'de DB ile aynı. (c) seviye 2 / exp / skill_point /
+  ladder_point önce = sonra. (d) "lider değil", yüzük durdu. (e) quest reddetti, yüzük durdu. (f) relog ve R3 sonrası DB, bellek,
+  client ve yüzük sayıları aynı. Ek adım (yalnız AFTER): 40 sn `SELECT … FOR UPDATE` + ROLLBACK ile bayat ikinci istek → db
+  `not applied … (master is no longer from)`, üçüncü üyenin derecesi değişmedi, ikinci yüzük yine tüketildi (A-43 c, açık); kilit
+  db syserr'e `[SLOW-DB] … 31857 ms family=update.guild` ve `heart_idle losing 31 seconds` yazdı: kontrollü test yan etkisi
+  (timeout/bağlantı kaybı/AMBIGUOUS yok, CAS APPLIED). Fixture dışı `guild`/`guild_member`/`guild_grade` parmak izleri her adımda
+  aynı; normal yolda yeni syserr ve `sql_failures` yok. Kanıtlamadığı aynen geçerli; ayrıca bayat yarışın BEFORE kontrollü
+  karşılaştırması yapılmadı, gold (0) ve `skill` (harcanmadı) korunması ayırt edici değil. Ayrıntı:
+  `docs/worklog/2026-10-12-guild-master-change.md`.
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
