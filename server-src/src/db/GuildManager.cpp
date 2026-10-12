@@ -5,6 +5,7 @@
 #include "QID.h"
 #include "Config.h"
 #include "libsql/SQLRead.h"
+#include "common/guild_master_change.h"
 #include <math.h>
 
 extern std::string g_stLocale;
@@ -1192,6 +1193,8 @@ void CGuildManager::CancelWar(DWORD GID1, DWORD GID2)
 	RemoveWar(GID1, GID2);
 }
 
+// Returns false only for a guild db does not know (nothing is written, no ACK). Otherwise the ACK is sent whatever the
+// statements did: it only tells every core to refresh from the DB (common/guild_master_change.h).
 bool CGuildManager::ChangeMaster(DWORD dwGID, DWORD dwFrom, DWORD dwTo)
 {
 	itertype(m_map_kGuild) iter = m_map_kGuild.find(dwGID);
@@ -1201,15 +1204,42 @@ bool CGuildManager::ChangeMaster(DWORD dwGID, DWORD dwFrom, DWORD dwTo)
 
 	char szQuery[1024];
 
-	snprintf(szQuery, sizeof(szQuery), "UPDATE guild%s SET master=%u WHERE id=%u", GetTablePostfix(), dwTo, dwGID);
-	CDBManager::instance().DirectQuery(szQuery);
+	// Compare-and-set: only the master the request was made by can hand the guild over, so a second request that
+	// still names the old master changes nothing
+	snprintf(szQuery, sizeof(szQuery), "UPDATE guild%s SET master=%u WHERE id=%u AND master=%u", GetTablePostfix(), dwTo, dwGID, dwFrom);
+	auto pmsg = CDBManager::instance().DirectQuery(szQuery);
 
-	snprintf(szQuery, sizeof(szQuery), "UPDATE guild_member%s SET grade=1 WHERE pid=%u", GetTablePostfix(), dwTo);
-	CDBManager::instance().DirectQuery(szQuery);
+	if (!guild_master_change::MasterChanged(pmsg->eResult == ESQLResult::APPLIED, pmsg->Get()->uiAffectedRows))
+	{
+		if (pmsg->eResult == ESQLResult::APPLIED)
+			sys_log(0, "GUILD_CHANGE_MASTER: not applied guild=%u from=%u to=%u (master is no longer from)", dwGID, dwFrom, dwTo);
+		else
+			sys_err("GUILD_CHANGE_MASTER: master update failed guild=%u from=%u to=%u result=%s errno=%u, grades not changed",
+					dwGID, dwFrom, dwTo, SQLResultName(pmsg->eResult), pmsg->uiSQLErrno);
 
-	snprintf(szQuery, sizeof(szQuery), "UPDATE guild_member%s SET grade=15 WHERE pid=%u", GetTablePostfix(), dwFrom);
-	CDBManager::instance().DirectQuery(szQuery);
+		return true;
+	}
 
+	// The master changed: move the grades. 0 changed rows is not a failure (no row in this guild, or the grade is
+	// already that value; no CLIENT_FOUND_ROWS); the game refresh checks the final state
+	const DWORD adwPID[2] = { dwTo, dwFrom };
+	const int aiGrade[2] = { guild_master_change::LEADER_GRADE, guild_master_change::DEMOTED_GRADE };
+
+	for (int i = 0; i < 2; ++i)
+	{
+		snprintf(szQuery, sizeof(szQuery), "UPDATE guild_member%s SET grade=%d WHERE pid=%u AND guild_id=%u",
+				GetTablePostfix(), aiGrade[i], adwPID[i], dwGID);
+		auto pmsgGrade = CDBManager::instance().DirectQuery(szQuery);
+
+		if (pmsgGrade->eResult != ESQLResult::APPLIED)
+			sys_err("GUILD_CHANGE_MASTER: grade update failed guild=%u pid=%u grade=%d result=%s errno=%u",
+					dwGID, adwPID[i], aiGrade[i], SQLResultName(pmsgGrade->eResult), pmsgGrade->uiSQLErrno);
+		else
+			sys_log(0, "GUILD_CHANGE_MASTER: guild=%u pid=%u grade=%d changed=%u",
+					dwGID, adwPID[i], aiGrade[i], pmsgGrade->Get()->uiAffectedRows);
+	}
+
+	sys_log(0, "GUILD_CHANGE_MASTER: applied guild=%u from=%u to=%u", dwGID, dwFrom, dwTo);
 	return true;
 }
 

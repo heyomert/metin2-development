@@ -950,18 +950,63 @@ std::vector<CGuildWarReserveForGame *> & CGuildManager::GetReserveWarRef()
 // End of Guild War
 //
 
-void CGuildManager::ChangeMaster(DWORD dwGID)
+// DG::ACK_CHANGE_GUILD_MASTER: db processed a master change request, whatever its result. Refresh the master and the two
+// members' grades from the DB (common/guild_master_change.h). Load() is not used: it zeroed the guild data until the
+// reload answered, and SaveLevel/SaveSkill could write the zeroed values in that window.
+void CGuildManager::ChangeMaster(DWORD dwGID, DWORD dwFrom, DWORD dwTo)
 {
-	TGuildMap::iterator iter = m_mapGuild.find(dwGID);
-
-	if ( iter != m_mapGuild.end() )
+	if (!FindGuild(dwGID))
 	{
-		iter->second->Load(dwGID);
+		sys_log(0, "GUILD_CHANGE_MASTER: guild %u is not loaded, refresh skipped", dwGID);
+		return;
 	}
 
-	// 업데이트된 정보 보내주기
-	DBManager::instance().FuncQuery(std::bind(&CGuild::SendGuildDataUpdateToAllMember, iter->second, std::placeholders::_1),		
-			"SELECT 1");
+	DBManager::instance().FuncQuery(std::bind(&CGuildManager::OnChangeMasterRefresh, this, std::placeholders::_1, dwGID, dwFrom, dwTo),
+			"SELECT g.master, m.pid, m.grade FROM guild%s g LEFT JOIN guild_member%s m ON m.guild_id = g.id AND m.pid IN (%u, %u) WHERE g.id = %u",
+			get_table_postfix(), get_table_postfix(), dwFrom, dwTo, dwGID);
+}
 
+void CGuildManager::OnChangeMasterRefresh(SQLMsg* pmsg, DWORD dwGID, DWORD dwFrom, DWORD dwTo)
+{
+	// Looked up again: the guild may have been disbanded while the query ran
+	CGuild* pGuild = FindGuild(dwGID);
+
+	if (!pGuild)
+		return;
+
+	if (pmsg->eResult != ESQLResult::APPLIED)
+	{
+		sys_err("GUILD_CHANGE_MASTER: refresh failed guild=%u result=%s errno=%u, memory kept", dwGID,
+				SQLResultName(pmsg->eResult), pmsg->uiSQLErrno);
+		return;
+	}
+
+	guild_master_change::SRefresh r;
+	SQLResult* pRes = pmsg->Get();
+
+	for (uint32_t i = 0; i < pRes->uiNumRows; ++i)
+	{
+		MYSQL_ROW row = mysql_fetch_row(pRes->pSQLResult);
+		DWORD dwMaster = 0, dwPID = 0;
+		BYTE bGrade = 0;
+
+		str_to_number(dwMaster, row[0]);
+
+		if (row[1])
+			str_to_number(dwPID, row[1]);
+
+		if (row[2])
+			str_to_number(bGrade, row[2]);
+
+		guild_master_change::AddRow(r, dwFrom, dwTo, dwMaster, dwPID, bGrade);
+	}
+
+	if (!r.bGuild)
+	{
+		sys_err("GUILD_CHANGE_MASTER: guild %u has no DB row, memory kept", dwGID);
+		return;
+	}
+
+	pGuild->ApplyMasterChangeRefresh(r, dwFrom, dwTo);
 }
 

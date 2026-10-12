@@ -13,7 +13,6 @@ quest change_guild_master begin
             elseif ret == 3 then
                 say(gameforge.change_guild_master._60_say)
 				result = true
-                pc.remove_item(71099)
             elseif ret == 4 then
                 say(gameforge.change_guild_master._70_say)
 			elseif ret == 5 then
