@@ -771,17 +771,7 @@ void CClientManager::RESULT_AFFECT_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dw
 
 void CClientManager::RESULT_QUEST_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwHandle, DWORD pid)
 {
-	int iNumRows;
-
-	if ((iNumRows = mysql_num_rows(pRes)) == 0)
-	{
-		// A-17: an empty result names its character too
-		DWORD dwCount = 0; 
-		peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD) * 2);
-		peer->EncodeDWORD(pid);
-		peer->Encode(&dwCount, sizeof(DWORD));
-		return;
-	}
+	const int iNumRows = mysql_num_rows(pRes);
 
 	static std::vector<TQuestTable> s_table;
 	s_table.resize(iNumRows);
@@ -800,14 +790,20 @@ void CClientManager::RESULT_QUEST_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwH
 		str_to_number(r.lValue, row[3]);
 	}
 
+	// Quest writes of this character not yet confirmed are newer than these rows (2b-2, common/quest_write_set.h);
+	// every earlier write on this connection has its result already, so this is the newest state
+	m_questWrites.MergeInto(pid, s_table);
+
 	sys_log(0, "QUEST_LOAD: count %d PID %u", s_table.size(), pid);
 
+	// A-17: an empty result names its character too
 	DWORD dwCount = s_table.size();
 
 	peer->EncodeHeader(DG::QUEST_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TQuestTable) * dwCount);
 	peer->EncodeDWORD(pid);
 	peer->Encode(&dwCount, sizeof(DWORD));
-	peer->Encode(&s_table[0], sizeof(TQuestTable) * dwCount);
+	if (dwCount)
+		peer->Encode(&s_table[0], sizeof(TQuestTable) * dwCount);
 }
 
 /*
@@ -1154,6 +1150,9 @@ void CClientManager::__RESULT_PLAYER_DELETE(CPeer *peer, SQLMsg* msg)
 
 			m_map_pkItemCacheSetPtr.erase(pi->player_id);
 		}
+
+		// Its unconfirmed quest writes are not written again (2b-2); results still in flight become stale
+		m_questWrites.DropPid(pi->player_id);
 
 		snprintf(queryStr, sizeof(queryStr), "UPDATE player_index%s SET pid%u=0 WHERE pid%u=%d", 
 				GetTablePostfix(), 

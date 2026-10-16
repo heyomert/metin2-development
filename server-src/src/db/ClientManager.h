@@ -7,6 +7,7 @@
 
 #include "common/stl.h"
 #include "common/building.h"
+#include "common/quest_write_set.h"
 
 #include "Peer.h"
 #include "DBManager.h"
@@ -16,6 +17,7 @@ class CPlayerTableCache;
 class CItemCache;
 class CItemPriceListTableCache;
 struct TCacheFlushTicket;
+struct TQuestSaveTicket;
 
 class CPacketInfo
 {
@@ -194,6 +196,9 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	int		AnalyzeQueryResult(SQLMsg * msg);
 	void		OnCacheFlushResult(SQLMsg * msg, TCacheFlushTicket * pTicket);	// frees pTicket
+	void		OnQuestSaveResult(SQLMsg * msg, TQuestSaveTicket * pTicket);	// frees pTicket
+	void		SendQuestWrite(const quest_write::Write & w);
+	void		UpdateQuestWrites();	// once a second: rewrites of refused quest writes, telemetry
 	int		AnalyzeErrorMsg(CPeer * peer, SQLMsg * msg);
 
 	int		Process();
@@ -428,6 +433,8 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	TItemCacheMap				m_map_itemCache;  // 아이템 id가 key
 	TItemCacheSetPtrMap			m_map_pkItemCacheSetPtr;  // 플레이어 id가 key, 이 플레이어가 어떤 아이템 캐쉬를 가지고 있나?
+
+	quest_write::Set			m_questWrites;	// quest flag writes not yet confirmed (2b-2)
 
 	// MYSHOP_PRICE_LIST
 	/// 플레이어별 아이템 가격정보 리스트 map. key: 플레이어 ID, value: 가격정보 리스트 캐시

@@ -29,6 +29,11 @@ class CDBMetrics : public singleton<CDBMetrics>
 		void	SetCacheWriteFailed(int iCaches) { m_iCacheWriteFailed = iCaches; }
 		void	NoteUnsavedAtQuit(unsigned int uCaches) { m_ullCacheUnsavedAtQuit += uCaches; }
 
+		// Quest flag writes (step 2b-2)
+		void	NoteQuestStale() { ++m_ullQuestStale; }	// result of a write whose entry is gone or replaced
+		void	SetQuestWrites(int iPending, int iFailed) { m_iQuestPending = iPending; m_iQuestWriteFailed = iFailed; }
+		void	NoteQuestUnsavedAtQuit(unsigned int uWrites) { m_ullQuestUnsavedAtQuit += uWrites; }
+
 	private:
 		enum ESave
 		{
@@ -53,6 +58,10 @@ class CDBMetrics : public singleton<CDBMetrics>
 		int			m_iCacheHeld;				// current value
 		int			m_iCacheWriteFailed;		// current value
 		uint64_t	m_ullCacheUnsavedAtQuit;	// Δ (only the final window can have it)
+		int			m_iQuestPending;			// current value: quest writes not yet confirmed
+		int			m_iQuestWriteFailed;		// current value: of those, the newest write failed
+		uint64_t	m_ullQuestStale;			// Δ
+		uint64_t	m_ullQuestUnsavedAtQuit;	// Δ (only the final window can have it)
 };
 
 #endif
