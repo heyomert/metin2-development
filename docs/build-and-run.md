@@ -229,6 +229,9 @@ etkilemiyordu; arşiv baytlarının commit'le aynı olması için. Kalıcı `.gi
 - GM test hesabı: login `admin`, karakter `[SA]Admin`, `IMPLEMENTOR` (`common.gmlist`). Şifre sadece geliştirme
   amaçlı, VM'de `/root/.m2dev-acceptance-test-password` içinde. `common.gmhost` = `*.*.*.*` (production'da değişmeli).
 - Diğer hesap: `test` (karakter `Test`, GM değil).
+- Çökme dökümü açık (2026-10-16, beklenmedik bir sıfırlanmadan sonra): `/etc/rc.conf` `dumpdev="AUTO"` (önceki `NO`; yedek
+  `/root/rc.conf.before-dumpdev-20261016`), döküm cihazı swap `ada0p3` (1 GB; minidump), panic sonrası `savecore` `/var/crash`'e yazar.
+  Kapatmak: `sysrc dumpdev="NO"` ve `dumpon off`.
 - 2026-10-04'te alınan yedekler (VM `/root`): `loginlog2.before-is_gm-fix.sql`, `loginlog2.before-playtime-fix.sql`,
   `zz-acceptance.cnf.bak`, `m2dev.rc.bak`.
 

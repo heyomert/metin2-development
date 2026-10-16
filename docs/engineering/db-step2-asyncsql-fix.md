@@ -361,7 +361,9 @@ Ayrı PR; 2a test VM kabulünü geçmeden 2b'ye geçilmez. Şartlar (kullanıcı
 ## 11. 2a dışında bırakılanlar
 - **2b:** db kaydetme onayı / başarısız kaydetmede önbellek durumu (2a test VM kanıtından sonra). **2b-1** (player/item önbelleği:
   yazım sonucu izlenir, önbellek yalnız onaylanınca bırakılır) PR #36, RB-23 PASS (`docs/worklog/2026-10-16-db-cache-save-ack-2b1.md`).
-  Kalan: önbelleksiz yazmalar (2b-2, roadmap A-47), game→db bağlantısı (A-44), transaction'lı kayıt (D-8); 2b bütünüyle bitmedi.
+  **2b-2 quest kısmı** (onaylanmamış quest bayrağı yazımı tutulur, yüklemeye eklenir, tekrar yazılır) PR #37, RB-24 PASS
+  (`docs/worklog/2026-10-16-quest-save-ack-2b2.md`). Kalan: diğer önbelleksiz yazmalar (depo/mall item 2b-3, affect, sahipsiz
+  silme; roadmap A-47), game→db bağlantısı (A-44), transaction'lı kayıt (D-8); 2b bütünüyle bitmedi.
 - Ailelerin `rollback_proven` / `idempotent` olarak işaretlenmesi (2b ve sonrası, aile testleriyle).
 - H-1 (ayrı açık risk/test maddesi; runtime değişikliği yok).
 - "Channel service" dalının temizliği (latent güvenlik borcu, bölüm 7b) ve 2a dışındaki diğer ham SQL logları (log hijyeni,
