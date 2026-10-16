@@ -198,29 +198,13 @@ void CClientManager::MainLoop()
 
 	signal_timer_disable();
 
-	itertype(m_map_playerCache) it = m_map_playerCache.begin();
+	// Player then item caches, as before; the caches stay until FinishCacheShutdown has read the results of these
+	// writes (after CDBManager::Quit drained the connections), so what could not be saved is known and reported
+	for (itertype(m_map_playerCache) it = m_map_playerCache.begin(); it != m_map_playerCache.end(); ++it)
+		it->second->Flush();
 
-	//플레이어 테이블 캐쉬 플러쉬	
-	while (it != m_map_playerCache.end())
-	{
-		CPlayerTableCache * c = (it++)->second;
-
-		c->Flush();
-		delete c;
-	}
-	m_map_playerCache.clear();
-
-	
-	itertype(m_map_itemCache) it2 = m_map_itemCache.begin();
-	//아이템 플러쉬
-	while (it2 != m_map_itemCache.end())
-	{
-		CItemCache * c = (it2++)->second;
-
-		c->Flush();
-		delete c;
-	}
-	m_map_itemCache.clear();
+	for (itertype(m_map_itemCache) it2 = m_map_itemCache.begin(); it2 != m_map_itemCache.end(); ++it2)
+		it2->second->Flush();
 
 	// MYSHOP_PRICE_LIST
 	//
@@ -240,6 +224,77 @@ void CClientManager::MainLoop()
 void CClientManager::Quit()
 {
 	m_bShutdowned = TRUE;
+}
+
+// After CDBManager::Quit: every connection has drained its queue (one attempt each) and pushed the results of the
+// shutdown flush. They are read here, then every player/item cache whose last write is not confirmed is reported
+// (pid, item counts; no values) and all caches are freed. A write never attempted (queued after a worker stopped)
+// has no result: its cache stays unconfirmed and is reported too. Nothing is retried: the process is ending.
+void CClientManager::FinishCacheShutdown()
+{
+	while (SQLMsg * msg = CDBManager::instance().PopResult())
+	{
+		CQueryInfo * qi = (CQueryInfo *) msg->pvUserData;
+
+		switch (qi->iType)
+		{
+			case QID_PLAYER_SAVE:
+			case QID_ITEM_SAVE:
+			case QID_ITEM_DESTROY:
+				CDBMetrics::instance().NoteResult(qi->iType, msg->uiFinalErrno);
+				if (qi->pvData)
+					OnCacheFlushResult(msg, (TCacheFlushTicket *) qi->pvData);
+				break;
+
+			default:	// nothing else is handled after the main loop (as before); only the query info is freed
+				break;
+		}
+
+		delete qi;
+		delete msg;
+	}
+
+	unsigned int uPlayers = 0, uItems = 0;
+
+	for (itertype(m_map_playerCache) it = m_map_playerCache.begin(); it != m_map_playerCache.end(); ++it)
+	{
+		CPlayerTableCache * c = it->second;
+		if (!c->IsDurable())
+		{
+			++uPlayers;
+			sys_err("SHUTDOWN: player cache not confirmed saved pid=%u issued=%u applied=%u dirty=%d", it->first,
+				c->FlushState().Issued(), c->FlushState().Applied(), c->FlushState().IsDirty() ? 1 : 0);
+		}
+		delete c;
+	}
+	m_map_playerCache.clear();
+
+	// One line per owner: the item count is bounded by the cache, the owner count by the players
+	std::map<DWORD, unsigned int> mapItemsByOwner;
+	for (itertype(m_map_itemCache) it = m_map_itemCache.begin(); it != m_map_itemCache.end(); ++it)
+	{
+		CItemCache * c = it->second;
+		if (!c->IsDurable())
+		{
+			++uItems;
+			++mapItemsByOwner[c->Get(false)->owner];
+		}
+		delete c;
+	}
+	m_map_itemCache.clear();
+
+	for (std::map<DWORD, unsigned int>::const_iterator it = mapItemsByOwner.begin(); it != mapItemsByOwner.end(); ++it)
+		sys_err("SHUTDOWN: %u item cache(s) of owner %u not confirmed saved", it->second, it->first);
+
+	for (itertype(m_map_pkItemCacheSetPtr) it = m_map_pkItemCacheSetPtr.begin(); it != m_map_pkItemCacheSetPtr.end(); ++it)
+		delete it->second;	// the sets only point at the item caches freed above
+	m_map_pkItemCacheSetPtr.clear();
+
+	CDBMetrics::instance().NoteUnsavedAtQuit(uPlayers + uItems);
+	if (uPlayers || uItems)
+		sys_err("SHUTDOWN: %u player and %u item cache(s) not confirmed saved", uPlayers, uItems);
+	else
+		sys_log(0, "SHUTDOWN: every player and item cache write confirmed");
 }
 
 void CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
@@ -1365,35 +1420,114 @@ void CClientManager::CreateItemCacheSet(DWORD pid)
 		sys_log(0, "ITEM_CACHE: new cache %u", pid);
 }
 
-void CClientManager::FlushItemCacheSet(DWORD pid)
+// Writes what a player's caches hold: items, then the player table (the order of the old logout flush). bGated: a
+// retry after a failed write waits for its flush interval; a pending local change is written at once.
+void CClientManager::FlushPlayerCaches(DWORD pid, bool bGated)
 {
-	TItemCacheSetPtrMap::iterator it = m_map_pkItemCacheSetPtr.find(pid);
-
-	if (it == m_map_pkItemCacheSetPtr.end())
+	if (TItemCacheSet * pSet = GetItemCacheSet(pid))
 	{
-		sys_log(0, "FLUSH_ITEMCACHESET : No ItemCacheSet pid(%d)", pid);
-		return;
+		for (TItemCacheSet::iterator it = pSet->begin(); it != pSet->end(); ++it)
+			if (!bGated || (*it)->MayFlushNow())
+				(*it)->Flush();
 	}
 
-	TItemCacheSet * pSet = it->second;
-	TItemCacheSet::iterator it_set = pSet->begin();
-
-	while (it_set != pSet->end())
+	if (CPlayerTableCache * c = GetPlayerCache(pid))
 	{
-		CItemCache * c = *it_set++;
-		c->Flush();
+		if (!bGated || c->MayFlushNow())
+			c->Flush();
+	}
+}
 
-		m_map_itemCache.erase(c->Get()->id);
-		delete c;
+bool CClientManager::IsPlayerCacheDurable(DWORD pid)
+{
+	if (CPlayerTableCache * c = GetPlayerCache(pid))
+	{
+		if (!c->IsDurable())
+			return false;
 	}
 
-	pSet->clear();
-	delete pSet;
+	if (TItemCacheSet * pSet = GetItemCacheSet(pid))
+	{
+		for (TItemCacheSet::iterator it = pSet->begin(); it != pSet->end(); ++it)
+			if (!(*it)->IsDurable())
+				return false;
+	}
 
-	m_map_pkItemCacheSetPtr.erase(it);
+	return true;
+}
+
+bool CClientManager::IsPlayerCacheDirty(DWORD pid)
+{
+	if (CPlayerTableCache * c = GetPlayerCache(pid))
+	{
+		if (c->FlushState().IsDirty())
+			return true;
+	}
+
+	if (TItemCacheSet * pSet = GetItemCacheSet(pid))
+	{
+		for (TItemCacheSet::iterator it = pSet->begin(); it != pSet->end(); ++it)
+			if ((*it)->FlushState().IsDirty())
+				return true;
+	}
+
+	return false;
+}
+
+// The player table and the item set are dropped together, and only once every write is known to be applied
+// (2b-1, RB-23): QUERY_PLAYER_LOAD reads the items from the set when the player cache exists and from the database
+// otherwise (RESULT_ITEM_LOAD then puts the rows over any item cache still held), so a partial drop loses items.
+bool CClientManager::ReleasePlayerCachesIfDurable(DWORD pid)
+{
+	if (!IsPlayerCacheDurable(pid))
+		return false;
+
+	TItemCacheSetPtrMap::iterator itSet = m_map_pkItemCacheSetPtr.find(pid);
+	if (itSet != m_map_pkItemCacheSetPtr.end())
+	{
+		TItemCacheSet * pSet = itSet->second;
+		for (TItemCacheSet::iterator it = pSet->begin(); it != pSet->end(); ++it)
+		{
+			CItemCache * c = *it;
+			TItemCacheMap::iterator itItem = m_map_itemCache.find(c->Get(false)->id);
+			if (itItem != m_map_itemCache.end() && itItem->second == c)
+				m_map_itemCache.erase(itItem);
+			delete c;
+		}
+		delete pSet;
+		m_map_pkItemCacheSetPtr.erase(itSet);
+	}
+
+	TPlayerTableCacheMap::iterator itPlayer = m_map_playerCache.find(pid);
+	if (itPlayer != m_map_playerCache.end())
+	{
+		delete itPlayer->second;
+		m_map_playerCache.erase(itPlayer);
+	}
 
 	if (g_log)
-		sys_log(0, "FLUSH_ITEMCACHESET : Deleted pid(%d)", pid);
+		sys_log(0, "CACHE_RELEASE: pid %u", pid);
+	return true;
+}
+
+void CClientManager::OnCacheFlushResult(SQLMsg * msg, TCacheFlushTicket * pTicket)
+{
+	const bool bApplied = msg->eResult == ESQLResult::APPLIED;
+	bool bMatched = false;
+
+	if (pTicket->eKind == TCacheFlushTicket::PLAYER)
+	{
+		if (CPlayerTableCache * c = GetPlayerCache(pTicket->dwKey))
+			bMatched = c->OnFlushResult(pTicket->token, bApplied);
+	}
+	else if (CItemCache * c = GetItemCache(pTicket->dwKey))
+		bMatched = c->OnFlushResult(pTicket->token, bApplied);
+
+	// The object was dropped by force (character delete, safebox/mall move) or replaced: that write is superseded
+	if (!bMatched)
+		CDBMetrics::instance().NoteCacheStale();
+
+	delete pTicket;
 }
 
 CItemCache * CClientManager::GetItemCache(DWORD id)
@@ -1515,7 +1649,10 @@ void CClientManager::UpdatePlayerCache()
 			if (g_log)
 				sys_log(0, "UPDATE : UpdatePlayerCache() ==> FlushPlayerCache %d %s ", c->Get(false)->id, c->Get(false)->name);
 
-			c->Flush();
+			// A retry after a failed write keeps the flush interval (CheckFlushTimeout); not left to the update time
+			// that c->Get() below happens to reset
+			if (c->MayFlushNow())
+				c->Flush();
 
 			// Item Cache도 업데이트
 			UpdateItemCacheSet(c->Get()->id);
@@ -1608,11 +1745,10 @@ void CClientManager::QUERY_FLUSH_CACHE(CPeer * pkPeer, const char * c_pData)
 
 	sys_log(0, "FLUSH_CACHE: %u", dwPID);
 
-	pkCache->Flush();
-	FlushItemCacheSet(dwPID);
-
-	m_map_playerCache.erase(dwPID);
-	delete pkCache;
+	// Written now; dropped only if nothing is pending (2b-1). Otherwise the caches stay until a logout timeout drops
+	// them with their writes confirmed.
+	FlushPlayerCaches(dwPID, false);
+	ReleasePlayerCachesIfDurable(dwPID);
 }
 
 void CClientManager::QUERY_RELOAD_PROTO()
@@ -2562,6 +2698,16 @@ int CClientManager::AnalyzeQueryResult(SQLMsg * msg)
 			delete qi;
 			return true;
 
+		case QID_PLAYER_SAVE:	// before the peer check: cache writes are sent with ident 0
+		case QID_ITEM_SAVE:
+		case QID_ITEM_DESTROY:
+			// Player/item cache writes carry a ticket (2b-1); the uncached ones (safebox/mall item REPLACE, DELETE of an
+			// item without a cache) do not, and their result is still not used (S5)
+			if (qi->pvData)
+				OnCacheFlushResult(msg, (TCacheFlushTicket *) qi->pvData);
+			delete qi;
+			return true;
+
 		case QID_GUILD_RANKING:
 			CGuildManager::instance().ResultRanking(msg->Get()->pSQLResult);
 			break;
@@ -2623,10 +2769,7 @@ int CClientManager::AnalyzeQueryResult(SQLMsg * msg)
 			break;
 
 		case QID_SAFEBOX_SAVE:
-		case QID_ITEM_SAVE:
-		case QID_ITEM_DESTROY:
 		case QID_QUEST_SAVE:
-		case QID_PLAYER_SAVE:
 		case QID_ITEM_AWARD_TAKEN:
 			break;
 
@@ -3561,7 +3704,8 @@ void CClientManager::UpdateItemCacheSet(DWORD pid)
 	while (it_set != pSet->end())
 	{
 		CItemCache * c = *it_set++;
-		c->Flush();
+		if (c->MayFlushNow())	// a retry keeps the item flush interval (UpdateItemCache)
+			c->Flush();
 	}
 
 	if (g_log)

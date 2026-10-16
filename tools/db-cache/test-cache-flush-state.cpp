@@ -716,13 +716,17 @@ namespace
 				inFlight.pop_front();
 			}
 		}
-		void Pass(long now, bool gated, bool bApplied)
+		// bGetResets: db's branch also calls c->Get(), which sets the update time (UpdateItemCacheSet(c->Get()->id)), so
+		// CheckTimeout is false again for an interval; without it the branch would run every pass
+		void Pass(long now, bool gated, bool bApplied, bool bGetResets = false)
 		{
 			Results(bApplied);
 			if (CheckTimeout(now))
 			{
 				if (!gated || !st.RetryPending() || CheckFlushTimeout(now))
 					Flush(now);
+				if (bGetResets)
+					lastUpdate = now;
 			}
 			else if (CheckFlushTimeout(now))
 				Flush(now);
@@ -744,8 +748,25 @@ namespace
 				ungated.Pass(t, false, false);
 				gated.Pass(t, true, false);
 			}
-			check(ungated.sendTimes.size() > 1000, "T1 " + tag + ": without the gate an idle failed cache is re-written every pass (" +
+			check(ungated.sendTimes.size() > 1000, "T1 " + tag + ": a CheckTimeout path that stays true re-writes an idle failed cache every pass without the gate (" +
 				std::to_string(ungated.sendTimes.size()) + " writes in 1800 s)");
+
+			// db's actual branch: c->Get() resets the update time there, so even ungated it is paced; the gate keeps the
+			// pacing when that side effect is gone (T1) and changes nothing while it is there
+			Paced realUngated(e), realGated(e);
+			for (Paced* p : { &realUngated, &realGated })
+				p->Put(0);
+			for (long t = 1; t <= 1800; ++t)
+			{
+				realUngated.Pass(t, false, false, true);
+				realGated.Pass(t, true, false, true);
+			}
+			bool realSpaced = true;
+			for (size_t i = 1; i < realGated.sendTimes.size(); ++i)
+				realSpaced = realSpaced && realGated.sendTimes[i] - realGated.sendTimes[i - 1] > e;
+			check(realUngated.sendTimes.size() <= static_cast<size_t>(1800 / e + 1) && realSpaced && realGated.sendTimes.size() >= 2,
+				"T8 " + tag + ": with db's update-time reset retries are paced with or without the gate (" +
+				std::to_string(realUngated.sendTimes.size()) + " / " + std::to_string(realGated.sendTimes.size()) + " writes)");
 			bool spaced = true;
 			for (size_t i = 1; i < gated.sendTimes.size(); ++i)
 				spaced = spaced && gated.sendTimes[i] - gated.sendTimes[i - 1] > e;

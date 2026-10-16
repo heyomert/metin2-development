@@ -8,6 +8,7 @@
 #include "ItemAwardManager.h"
 #include "HB.h"
 #include "Cache.h"
+#include "DBMetrics.h"
 #include "common/player_load_guard.h"
 
 extern bool g_bHotBackup;
@@ -1338,12 +1339,16 @@ void CClientManager::InsertLogoutPlayer(DWORD pid)
 			sys_log(0, "LOGOUT: Update player time pid(%d)", pid);
 
 		it->second->time = time(0);
+		it->second->bFlushed = false;
+		it->second->bHeld = false;
 		return;
 	}
 		
 	TLogoutPlayer * pLogout = new TLogoutPlayer;
 	pLogout->pid = pid;
 	pLogout->time = time(0);
+	pLogout->bFlushed = false;
+	pLogout->bHeld = false;
 	m_map_logout.insert(std::make_pair(pid, pLogout));
 
 	if (g_log)
@@ -1356,6 +1361,10 @@ void CClientManager::DeleteLogoutPlayer(DWORD pid)
 
 	if (it != m_map_logout.end())
 	{
+		// A login before the writes were confirmed: the kept caches are what the load reads (QUERY_PLAYER_LOAD)
+		if (it->second->bHeld)
+			sys_log(0, "CACHE_HOLD: pid %u logged in again, its kept caches are used", pid);
+
 		delete it->second;
 		m_map_logout.erase(it);
 	}
@@ -1363,9 +1372,13 @@ void CClientManager::DeleteLogoutPlayer(DWORD pid)
 
 extern int g_iLogoutSeconds;
 
+// Logout timeout (2b-1): the caches are flushed once, as before, and dropped only when every write is confirmed.
+// A failed write keeps them (and this entry); the retry is the ordinary flush timer's (UpdatePlayerCache,
+// UpdateItemCache), never this pass. A login meanwhile removes the entry and uses the kept caches.
 void CClientManager::UpdateLogoutPlayer()
 {
 	time_t now = time(0);
+	int iHeld = 0;
 
 	TLogoutPlayerMap::iterator it = m_map_logout.begin();
 
@@ -1375,28 +1388,38 @@ void CClientManager::UpdateLogoutPlayer()
 
 		if (now - g_iLogoutSeconds > pLogout->time)
 		{
-			FlushItemCacheSet(pLogout->pid);
-			FlushPlayerCacheSet(pLogout->pid);
+			if (!pLogout->bFlushed)
+			{
+				FlushPlayerCaches(pLogout->pid, true);
+				pLogout->bFlushed = true;
+			}
 
-			delete pLogout;
-			m_map_logout.erase(it++);
+			if (ReleasePlayerCachesIfDurable(pLogout->pid))
+			{
+				if (pLogout->bHeld)
+					sys_log(0, "CACHE_HOLD: pid %u released", pLogout->pid);
+
+				delete pLogout;
+				m_map_logout.erase(it++);
+				continue;
+			}
+
+			// Not yet durable: either this pass's writes are still in flight (normal, released next pass) or a write
+			// failed (a cache is dirty again). Only the latter is held and reported, once.
+			if (!pLogout->bHeld && IsPlayerCacheDirty(pLogout->pid))
+			{
+				pLogout->bHeld = true;
+				sys_err("CACHE_HOLD: pid %u kept after logout, a write failed; retried on the flush interval", pLogout->pid);
+			}
+
+			// Every entry past its timeout and not dropped: failed writes, and writes still in flight (a database that
+			// cannot be reached keeps them in flight, never failed)
+			++iHeld;
 		}
-		else
-			++it;
+
+		++it;
 	}
-}
 
-void CClientManager::FlushPlayerCacheSet(DWORD pid)
-{
-	TPlayerTableCacheMap::iterator it = m_map_playerCache.find(pid);
-
-	if (it != m_map_playerCache.end())
-	{
-		CPlayerTableCache * c = it->second;
-		m_map_playerCache.erase(it);
-
-		c->Flush();
-		delete c; 
-	}
+	CDBMetrics::instance().SetCacheHeld(iHeld);
 }
 

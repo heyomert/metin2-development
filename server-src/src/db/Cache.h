@@ -3,15 +3,40 @@
 #define __INC_DB_CACHE_H__
 
 #include "common/cache.h"
+#include "common/cache_flush_state.h"
 
+// The write a ReturnQuery result belongs to (step 2b-1): allocated with the player/item cache write (the query's
+// pvData), freed by CClientManager when the result is handled. No pointer: the cache object may be gone by then.
+struct TCacheFlushTicket
+{
+	enum EKind : uint8_t { PLAYER, ITEM };
+
+	EKind			eKind;
+	DWORD			dwKey;	// pid or item id
+	cache_flush::Token	token;
+};
+
+// Player and item caches keep cache<T>::m_bNeedQuery as the mirror of their flush state's dirty flag, so the
+// template's Flush and CheckFlushTimeout work unchanged; the state itself (common/cache_flush_state.h) decides when a
+// cache may be dropped. Every write goes through OnFlush, which takes the token.
 class CItemCache : public cache<TPlayerItem>
 {
     public:
 	CItemCache();
 	virtual ~CItemCache();
 
+	void Put(TPlayerItem * pNew, bool bSkipQuery = false);	// cache<T>::Put plus the flush state
 	void Delete();
 	virtual void OnFlush();
+
+	bool OnFlushResult(const cache_flush::Token & token, bool bApplied);	// false: not this object's write
+	bool IsDurable() const { return m_flush.IsDurable(); }
+	// On paths that run every pass: a retry after a failed write waits for the flush interval
+	bool MayFlushNow() { return !m_flush.RetryPending() || CheckFlushTimeout(); }
+	const cache_flush::State & FlushState() const { return m_flush; }
+
+    private:
+	cache_flush::State m_flush;
 };
 
 class CPlayerTableCache : public cache<TPlayerTable>
@@ -20,9 +45,18 @@ class CPlayerTableCache : public cache<TPlayerTable>
 	CPlayerTableCache();
 	virtual ~CPlayerTableCache();
 
+	void Put(TPlayerTable * pNew, bool bSkipQuery = false);	// cache<T>::Put plus the flush state
 	virtual void OnFlush();
 
+	bool OnFlushResult(const cache_flush::Token & token, bool bApplied);	// false: not this object's write
+	bool IsDurable() const { return m_flush.IsDurable(); }
+	bool MayFlushNow() { return !m_flush.RetryPending() || CheckFlushTimeout(); }
+	const cache_flush::State & FlushState() const { return m_flush; }
+
 	DWORD GetLastUpdateTime() { return m_lastUpdateTime; }
+
+    private:
+	cache_flush::State m_flush;
 };
 
 // MYSHOP_PRICE_LIST

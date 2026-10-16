@@ -16,7 +16,17 @@ extern int g_iItemPriceListTableCacheFlushSeconds;
 //
 extern int g_item_count;
 
-CItemCache::CItemCache()
+namespace
+{
+	// Cache objects are created on the db main thread only
+	uint64_t NextCacheGeneration()
+	{
+		static uint64_t s_ullGeneration = 0;
+		return ++s_ullGeneration;
+	}
+}
+
+CItemCache::CItemCache() : m_flush(NextCacheGeneration(), false)
 {
 	m_expireTime = MIN(1800, g_iItemCacheFlushSeconds);
 }
@@ -43,7 +53,8 @@ void CItemCache::Delete()
 	if (g_test_server)
 		sys_log(0, "ItemCache::Delete : DELETE %u", m_data.id);
 
-	m_data.vnum = 0;
+	m_data.vnum = 0;	// tombstone: every later write of this object is the DELETE
+	m_flush.MarkDirty();
 	m_bNeedQuery = true;
 	m_lastUpdateTime = time(0);
 	OnFlush();
@@ -52,13 +63,35 @@ void CItemCache::Delete()
 	//m_lastUpdateTime = time(0) - m_expireTime; // 바로 타임아웃 되도록 하자.
 }
 
+void CItemCache::Put(TPlayerItem * pNew, bool bSkipQuery)
+{
+	cache<TPlayerItem>::Put(pNew, bSkipQuery);
+
+	if (!bSkipQuery)
+		m_flush.MarkDirty();
+}
+
+bool CItemCache::OnFlushResult(const cache_flush::Token & token, bool bApplied)
+{
+	if (!m_flush.OnResult(token, bApplied))
+		return false;
+
+	m_bNeedQuery = m_flush.IsDirty();
+	return true;
+}
+
+// Every write of an item cache (Flush, Delete, PutItemCache's direct save) comes here and carries a token
 void CItemCache::OnFlush()
 {
+	TCacheFlushTicket * pTicket = new TCacheFlushTicket{ TCacheFlushTicket::ITEM, m_data.id, m_flush.Issue() };
+	m_bNeedQuery = false;
+	m_lastFlushTime = time(0);	// a retry waits for the flush interval from this write, whichever path sent it
+
 	if (m_data.vnum == 0) // vnum이 0이면 삭제하라고 표시된 것이다.
 	{
 		char szQuery[QUERY_MAX_LEN];
 		snprintf(szQuery, sizeof(szQuery), "DELETE FROM item%s WHERE id=%u", GetTablePostfix(), m_data.id);
-		CDBManager::instance().ReturnQuery(szQuery, QID_ITEM_DESTROY, 0, NULL);
+		CDBManager::instance().ReturnQuery(szQuery, QID_ITEM_DESTROY, 0, pTicket);
 
 		if (g_test_server)
 			sys_log(0, "ItemCache::Flush : DELETE %u %s", m_data.id, szQuery);
@@ -140,19 +173,17 @@ void CItemCache::OnFlush()
 		if (g_test_server)	
 			sys_log(0, "ItemCache::Flush :REPLACE  (%s)", szItemQuery);
 
-		CDBManager::instance().ReturnQuery(szItemQuery, QID_ITEM_SAVE, 0, NULL);
+		CDBManager::instance().ReturnQuery(szItemQuery, QID_ITEM_SAVE, 0, pTicket);
 
 		//g_item_info.Add(p->vnum);
 		++g_item_count;
 	}
-
-	m_bNeedQuery = false;
 }
 
 //
 // CPlayerTableCache
 //
-CPlayerTableCache::CPlayerTableCache()
+CPlayerTableCache::CPlayerTableCache() : m_flush(NextCacheGeneration(), false)
 {
 	m_expireTime = MIN(1800, g_iPlayerCacheFlushSeconds);
 }
@@ -161,14 +192,35 @@ CPlayerTableCache::~CPlayerTableCache()
 {
 }
 
+void CPlayerTableCache::Put(TPlayerTable * pNew, bool bSkipQuery)
+{
+	cache<TPlayerTable>::Put(pNew, bSkipQuery);
+
+	if (!bSkipQuery)
+		m_flush.MarkDirty();
+}
+
+bool CPlayerTableCache::OnFlushResult(const cache_flush::Token & token, bool bApplied)
+{
+	if (!m_flush.OnResult(token, bApplied))
+		return false;
+
+	m_bNeedQuery = m_flush.IsDirty();
+	return true;
+}
+
 void CPlayerTableCache::OnFlush()
 {
 	if (g_test_server)
 		sys_log(0, "PlayerTableCache::Flush : %s", m_data.name);
 
+	TCacheFlushTicket * pTicket = new TCacheFlushTicket{ TCacheFlushTicket::PLAYER, m_data.id, m_flush.Issue() };
+	m_bNeedQuery = false;
+	m_lastFlushTime = time(0);
+
 	char szQuery[QUERY_MAX_LEN];
 	CreatePlayerSaveQuery(szQuery, sizeof(szQuery), &m_data);
-	CDBManager::instance().ReturnQuery(szQuery, QID_PLAYER_SAVE, 0, NULL);
+	CDBManager::instance().ReturnQuery(szQuery, QID_PLAYER_SAVE, 0, pTicket);
 }
 
 // MYSHOP_PRICE_LIST
