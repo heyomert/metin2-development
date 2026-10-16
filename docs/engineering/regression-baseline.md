@@ -312,5 +312,34 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   bayrak 0. (e) `ENTERGAME: D16Fail`. (f) kalıcı. SQL 1644 satırları (1 + 1) yalnız trigger'dan. Cleanup PASS, fixture dışı parmak
   izleri aynı, temizlik sonrası normal giriş PASS. Kanıt `/root/acceptance/d16/`.
 
+### RB-23 Çıkıştan sonra başarısız kayıt: önbellek erken bırakılmaz (db 2b-1)
+- **Amaç:** çıkıştan sonraki player/item yazımı başarısız olursa db önbelleği bırakmaz; relog yeni durumu görür; hata kalkınca güncel
+  durum DB'ye yazılır ve önbellek ancak o zaman (player + item birlikte) bırakılır (`docs/worklog/2026-10-16-db-cache-save-ack-2b1.md`).
+- **Ön koşul:** izole fixture hesabı (Claude hesap açamıyor; `pr2b`/`pr2c`), client'tan açılmış ve bir kez oyuna girilmiş karakter.
+  Servis durdurulur (önbellek trigger'sız yazılır), consistent yedek, taban ve fixture dışı parmak izleri. Hata enjeksiyonu: yalnız
+  fixture'ın **konum değişimini** reddeden `BEFORE UPDATE ON player` ve fixture item'ının **başka slota** `REPLACE`'ini reddeden
+  `BEFORE INSERT ON item` trigger'ı (`SIGNAL 45000`, 1644; `DELIMITER` içeren dosyadan), fixture satırında doğrulanır; önce geçici
+  MariaDB'de dry run. Yang, ticaret, yeni item, düşürme yok.
+- **Adımlar:** (a) karakterle yürü, item'ı boş slota taşı, client'ı **tamamen** kapat (çıkış zaman aşımı hesap çıkışında başlar);
+  (b) çıkış zaman aşımı (600 sn) geçene kadar bekle, girme; (c) relog (trigger aktif), konum ve slota bak, çık; (d) trigger'ları
+  kaldır, tekrar denemelerin yazılmasını bekle; (e) ikinci zaman aşımından sonra relog; temizlik ve normal giriş.
+- **Kanıt:** db SQL hata defteri (`replace.item`/`update.player` errno 1644, zamanları); db syserr `CACHE_HOLD …`; `sql_*.log`
+  `cache_held`, `cache_write_failed`, `save_*_ok/_err`; db syslog `[PLAYER_LOAD] ID …` (önbellek yolu) ya da `Load from PlayerDB`
+  + `ITEM_LOAD: count` (DB yolu); `ENTERGAME` konumu; DB'de fixture konumu ve item `pos`; kapanışta `SHUTDOWN: …`.
+- **PASS (AFTER):** (b) önbellek tutulur (`CACHE_HOLD`), tekrar denemeler interval'de (item ~300 sn, player ~420 sn), sıkı döngü yok,
+  DB tabanda; (c) önbellek yolu, yeni konum ve slot; (d) yazımlar interval'de APPLIED, DB güncel, sonrasında hata yok; (e) DB
+  yolundan (player ve item birlikte bırakılmış) yeni durum; fixture dışı parmak izleri aynı. BEFORE'da (c) yerine relog DB'den eski
+  durumu getirir (kayıp).
+- **Kanıtlamadığı:** AMBIGUOUS/NOT_DELIVERED (yalnız PERMANENT enjekte ediliyor), item DESTROY/tombstone, yazım uçuştayken karakter
+  silme ve depo/mall taşıması, onaylanmamış yazımla kapanış — yalnız birim/model testi (`tools/db-cache/test-cache-flush-state.cpp`);
+  dupe/ticaret (Unverified); önbelleksiz yazmalar (S5, A-47) ve game→db bağlantısı (A-44).
+- **İlk koşular (PR #36; tekrar ölçüt değil):** BEFORE 2026-10-13, kurulu `1a10c04c4` (`main` server-src), `RbChar23` (pid 33):
+  item 01:07:09 ve player 01:12:03 yazımları reddedildi, ~01:15'te önbellek hata satırı olmadan silindi, relog `Load from PlayerDB`,
+  karakter eski konumda, item eski slotta → **kayıp kanıtlandı.** AFTER 2026-10-16, exact `40638fafa5fb`, `RbAfter23` (pid 34):
+  item 18:05→18:20 dört kez (~301 sn), player 18:10/18:17 (421 sn) reddedildi; 18:14:04 `CACHE_HOLD`; relog önbellekten yeni durum;
+  trigger 18:26:26'da kaldırıldı, item 18:30:40 ve player 18:31:42 yazıldı; relog DB'den yeni durum; **PASS.** Telemetri düzeltmesi
+  (exact `71423a5d6e6b`, `RbTele23` pid 35): seçim reconnect'i + relog boyunca `cache_write_failed=2`, `logged in again` satırı,
+  trigger kalkınca 0; **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb23/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
