@@ -1338,9 +1338,10 @@ void CClientManager::InsertLogoutPlayer(DWORD pid)
 		if (g_log)
 			sys_log(0, "LOGOUT: Update player time pid(%d)", pid);
 
+		// A logout of an account still logged out (the select screen's reconnect sends one): the timeout starts again
+		// and flushes again; bHeld stays, so the failure is not reported twice and a later login still says it
 		it->second->time = time(0);
 		it->second->bFlushed = false;
-		it->second->bHeld = false;
 		return;
 	}
 		
@@ -1421,5 +1422,6 @@ void CClientManager::UpdateLogoutPlayer()
 	}
 
 	CDBMetrics::instance().SetCacheHeld(iHeld);
+	CDBMetrics::instance().SetCacheWriteFailed(CacheFailedWriteCount());
 }
 

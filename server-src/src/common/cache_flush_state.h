@@ -25,6 +25,9 @@
 //   retry pending                         dirty only because a write failed, no local change since: the caller
 //                                         re-writes it on its flush interval only (CheckFlushTimeout), never on
 //                                         a path that runs every pass (an idle cache would be re-written each second)
+//   last write failed                     the newest result of this object was not APPLIED; a local change or a
+//                                         send does not clear it, only a newer APPLIED result does (telemetry: the
+//                                         cache's own state, whatever the logout bookkeeping says)
 namespace cache_flush
 {
 	struct Token
@@ -38,7 +41,10 @@ namespace cache_flush
 		public:
 			// gen: unique per cache object for the process lifetime (a new object for the same key gets a new one).
 			// bDirty: the object holds a change the database does not have yet (false when it was loaded from it).
-			State(uint64_t gen, bool bDirty) : m_gen(gen), m_issued(0), m_applied(0), m_bDirty(bDirty), m_bRetry(false) {}
+			State(uint64_t gen, bool bDirty)
+				: m_gen(gen), m_issued(0), m_applied(0), m_lastResultSeq(0), m_bDirty(bDirty), m_bRetry(false), m_bLastFailed(false)
+			{
+			}
 
 			void MarkDirty()
 			{
@@ -71,12 +77,20 @@ namespace cache_flush
 				else if (t.seq > m_applied)
 					m_applied = t.seq;
 
+				// Only the newest result says whether the last write failed (a late older one does not)
+				if (t.seq >= m_lastResultSeq)
+				{
+					m_lastResultSeq = t.seq;
+					m_bLastFailed = !bApplied;
+				}
+
 				return true;
 			}
 
 			bool IsDirty() const { return m_bDirty; }
 			bool IsDurable() const { return !m_bDirty && m_applied == m_issued; }
 			bool RetryPending() const { return m_bRetry; }
+			bool LastWriteFailed() const { return m_bLastFailed; }
 			uint64_t Gen() const { return m_gen; }
 			uint32_t Issued() const { return m_issued; }
 			uint32_t Applied() const { return m_applied; }
@@ -85,7 +99,9 @@ namespace cache_flush
 			uint64_t m_gen;
 			uint32_t m_issued;
 			uint32_t m_applied;
+			uint32_t m_lastResultSeq;
 			bool m_bDirty;
 			bool m_bRetry;	// implies m_bDirty
+			bool m_bLastFailed;
 	};
 }

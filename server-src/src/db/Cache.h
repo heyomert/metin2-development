@@ -16,6 +16,9 @@ struct TCacheFlushTicket
 	cache_flush::Token	token;
 };
 
+// Player and item cache objects whose newest write result was a failure (telemetry; kept as the results arrive)
+int CacheFailedWriteCount();
+
 // Player and item caches keep cache<T>::m_bNeedQuery as the mirror of their flush state's dirty flag, so the
 // template's Flush and CheckFlushTimeout work unchanged; the state itself (common/cache_flush_state.h) decides when a
 // cache may be dropped. Every write goes through OnFlush, which takes the token.

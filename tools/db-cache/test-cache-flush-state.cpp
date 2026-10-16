@@ -864,8 +864,117 @@ namespace
 	}
 }
 
+namespace
+{
+	// ---------------------------------------------------------------- last write failed (telemetry, cache_write_failed)
+	void TestLastWriteFailed()
+	{
+		cf::State s(12, false);
+		check(!s.LastWriteFailed(), "L1 loaded: no failed write");
+
+		s.MarkDirty();
+		cf::Token t1 = s.Issue();
+		s.OnResult(t1, false);
+		check(s.LastWriteFailed(), "L2 failure: last write failed");
+		s.MarkDirty();
+		check(s.LastWriteFailed(), "L3 a local change does not clear it (the database still lacks the state)");
+		cf::Token t2 = s.Issue();
+		check(s.LastWriteFailed(), "L4 a send does not clear it (no result yet)");
+		s.OnResult(t2, true);
+		check(!s.LastWriteFailed(), "L5 the newer write APPLIED clears it");
+
+		s.MarkDirty();
+		cf::Token t3 = s.Issue();
+		s.MarkDirty();
+		cf::Token t4 = s.Issue();
+		s.OnResult(t4, true);
+		s.OnResult(t3, false);	// late older failure
+		check(!s.LastWriteFailed() && s.IsDirty(), "L6 a late older failure after the newer APPLIED: not 'last write failed' (still re-written)");
+
+		s.MarkDirty();
+		cf::Token t5 = s.Issue();
+		s.MarkDirty();
+		cf::Token t6 = s.Issue();
+		s.OnResult(t6, false);
+		s.OnResult(t5, true);	// late older APPLIED
+		check(s.LastWriteFailed(), "L7 a late older APPLIED after the newer failure does not clear it");
+
+		s.OnResult(cf::Token{ 13, t6.seq }, true);
+		s.OnResult(cf::Token{ 12, s.Issued() + 1 }, true);
+		check(s.LastWriteFailed(), "L8 stale or unknown results do not touch it");
+
+		// Over a long mixed sequence a durable object never reports a failed last write
+		cf::State d(14, true);
+		bool invariant = true;
+		for (int i = 0; i < 200; ++i)
+		{
+			if (i % 3 == 0)
+				d.MarkDirty();
+			if (d.IsDirty())
+			{
+				cf::Token t = d.Issue();
+				d.OnResult(t, (i % 5) != 1);
+			}
+			invariant = invariant && !(d.IsDurable() && d.LastWriteFailed());
+		}
+		check(invariant, "L9 durable implies no failed last write (200 mixed steps)");
+	}
+
+	int FailedWrites(const World& w)
+	{
+		int n = 0;
+		for (const auto& kv : w.player)
+			n += kv.second.st.LastWriteFailed() ? 1 : 0;
+		for (const auto& kv : w.item)
+			n += kv.second.st.LastWriteFailed() ? 1 : 0;
+		return n;
+	}
+
+	// The RB-23 AFTER reconnect: the logout entry is re-armed and then removed by the load, the caches stay failed
+	void TestFailedWriteTelemetry()
+	{
+		World w = Fresh();
+		w.PutPlayer(33, 250);
+		w.PutItem(9001, INV5);
+		w.Logout(33);
+		w.outcomes = { Sql::PERMANENT, Sql::PERMANENT };
+		w.LogoutTimer(33, true);
+		w.Run();
+		check(FailedWrites(w) == 2 && w.loggedOut.count(33), "W1 logged out, both writes failed: 2 caches with a failed write");
+
+		World::Seen v = w.Relog(33);	// the load removes the logout entry
+		check(v.fromCache && !w.loggedOut.count(33) && FailedWrites(w) == 2,
+			"W2 relog from the kept caches: no logout entry any more, still 2 failed caches (what a logout-based count missed)");
+
+		w.PutPlayer(33, 260);	// online change
+		check(FailedWrites(w) == 2, "W3 an online change does not hide the failure");
+
+		w.outcomes = { Sql::APPLIED, Sql::PERMANENT };	// Timer sends the player first: it applies, the item retry fails again
+		w.Timer();
+		w.Run();
+		check(FailedWrites(w) == 1, "W4 player write applied, item refused again: 1");
+		w.Timer();
+		w.Run();
+		check(FailedWrites(w) == 0 && w.dbPlayer.at(33) == 260 && w.dbItem.at(9001) == INV5, "W5 everything applied: 0, database current");
+
+		World d = Fresh();
+		d.PutPlayer(33, 250);
+		d.PutItem(9001, INV5);
+		d.FlushPlayer(33);
+		d.FlushItem(9001);
+		d.outcomes = { Sql::PERMANENT, Sql::PERMANENT };
+		d.Run();
+		d.DeleteCharacter(33);	// player cache removed by force, item becomes a tombstone (DELETE in flight)
+		check(FailedWrites(d) == 1, "W6 character delete: the removed player cache no longer counts, the tombstone keeps its failed write until its DELETE applies");
+		d.Run();
+		check(FailedWrites(d) == 0, "W7 tombstone DELETE applied: 0");
+	}
+}
+
 int main()
 {
+	TestLastWriteFailed();
+	TestFailedWriteTelemetry();
 	TestRetryPending();
 	TestPacing();
 	TestStateMachine();

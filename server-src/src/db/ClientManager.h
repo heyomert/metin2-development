@@ -492,7 +492,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	    DWORD	pid;
 	    time_t	time;
 	    bool	bFlushed;	// the logout timeout's flush was sent
-	    bool	bHeld;		// a write failed: the caches stay until a retry is applied (reported once)
+	    bool	bHeld;		// a write failed: the caches stay until a retry is applied (reported once per entry)
 
 	    bool operator < (const TLogoutPlayer & r) 
 	    {

@@ -24,6 +24,19 @@ namespace
 		static uint64_t s_ullGeneration = 0;
 		return ++s_ullGeneration;
 	}
+
+	int s_iFailedWriteCaches = 0;	// objects whose newest write result failed (CacheFailedWriteCount)
+
+	void TrackLastWriteFailed(bool bBefore, bool bAfter)
+	{
+		if (bBefore != bAfter)
+			s_iFailedWriteCaches += bAfter ? 1 : -1;
+	}
+}
+
+int CacheFailedWriteCount()
+{
+	return s_iFailedWriteCaches;
 }
 
 CItemCache::CItemCache() : m_flush(NextCacheGeneration(), false)
@@ -33,6 +46,7 @@ CItemCache::CItemCache() : m_flush(NextCacheGeneration(), false)
 
 CItemCache::~CItemCache()
 {
+	TrackLastWriteFailed(m_flush.LastWriteFailed(), false);
 }
 
 // 이거 이상한데...
@@ -73,8 +87,11 @@ void CItemCache::Put(TPlayerItem * pNew, bool bSkipQuery)
 
 bool CItemCache::OnFlushResult(const cache_flush::Token & token, bool bApplied)
 {
+	const bool bFailedBefore = m_flush.LastWriteFailed();
 	if (!m_flush.OnResult(token, bApplied))
 		return false;
+
+	TrackLastWriteFailed(bFailedBefore, m_flush.LastWriteFailed());
 
 	m_bNeedQuery = m_flush.IsDirty();
 	return true;
@@ -190,6 +207,7 @@ CPlayerTableCache::CPlayerTableCache() : m_flush(NextCacheGeneration(), false)
 
 CPlayerTableCache::~CPlayerTableCache()
 {
+	TrackLastWriteFailed(m_flush.LastWriteFailed(), false);
 }
 
 void CPlayerTableCache::Put(TPlayerTable * pNew, bool bSkipQuery)
@@ -202,8 +220,11 @@ void CPlayerTableCache::Put(TPlayerTable * pNew, bool bSkipQuery)
 
 bool CPlayerTableCache::OnFlushResult(const cache_flush::Token & token, bool bApplied)
 {
+	const bool bFailedBefore = m_flush.LastWriteFailed();
 	if (!m_flush.OnResult(token, bApplied))
 		return false;
+
+	TrackLastWriteFailed(bFailedBefore, m_flush.LastWriteFailed());
 
 	m_bNeedQuery = m_flush.IsDirty();
 	return true;
