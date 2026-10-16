@@ -22,6 +22,9 @@
 //   result not APPLIED, token current     dirty = true (AMBIGUOUS may still be applied later: never "not applied")
 //   result of another generation          ignored (the object was replaced; that write is superseded)
 //   durable (may be dropped)              !dirty && applied == issued
+//   retry pending                         dirty only because a write failed, no local change since: the caller
+//                                         re-writes it on its flush interval only (CheckFlushTimeout), never on
+//                                         a path that runs every pass (an idle cache would be re-written each second)
 namespace cache_flush
 {
 	struct Token
@@ -35,14 +38,19 @@ namespace cache_flush
 		public:
 			// gen: unique per cache object for the process lifetime (a new object for the same key gets a new one).
 			// bDirty: the object holds a change the database does not have yet (false when it was loaded from it).
-			State(uint64_t gen, bool bDirty) : m_gen(gen), m_issued(0), m_applied(0), m_bDirty(bDirty) {}
+			State(uint64_t gen, bool bDirty) : m_gen(gen), m_issued(0), m_applied(0), m_bDirty(bDirty), m_bRetry(false) {}
 
-			void MarkDirty() { m_bDirty = true; }
+			void MarkDirty()
+			{
+				m_bDirty = true;
+				m_bRetry = false;
+			}
 
 			// A write of the current state was queued
 			Token Issue()
 			{
 				m_bDirty = false;
+				m_bRetry = false;
 				return Token{ m_gen, ++m_issued };
 			}
 
@@ -54,7 +62,12 @@ namespace cache_flush
 					return false;
 
 				if (!bApplied)
+				{
+					// A pending local change keeps its own pace; a failure alone (or after another failure) is a retry
+					if (!m_bDirty)
+						m_bRetry = true;
 					m_bDirty = true;
+				}
 				else if (t.seq > m_applied)
 					m_applied = t.seq;
 
@@ -63,6 +76,7 @@ namespace cache_flush
 
 			bool IsDirty() const { return m_bDirty; }
 			bool IsDurable() const { return !m_bDirty && m_applied == m_issued; }
+			bool RetryPending() const { return m_bRetry; }
 			uint64_t Gen() const { return m_gen; }
 			uint32_t Issued() const { return m_issued; }
 			uint32_t Applied() const { return m_applied; }
@@ -72,5 +86,6 @@ namespace cache_flush
 			uint32_t m_issued;
 			uint32_t m_applied;
 			bool m_bDirty;
+			bool m_bRetry;	// implies m_bDirty
 	};
 }

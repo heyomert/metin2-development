@@ -642,10 +642,211 @@ namespace
 				"B2 boundary: if the uncached safebox REPLACE fails, no cache state exists to retry it (S5, outside 2b-1)");
 		}
 	}
+
+	// ---------------------------------------------------------------- retry pending (step 1b)
+	void TestRetryPending()
+	{
+		cf::State s(9, false);
+		check(!s.RetryPending(), "R1 loaded: no retry pending");
+
+		s.MarkDirty();
+		cf::Token t1 = s.Issue();
+		s.OnResult(t1, false);
+		check(s.RetryPending() && s.IsDirty(), "R2 failure after a clean send: retry pending (dirty)");
+		s.MarkDirty();
+		check(!s.RetryPending() && s.IsDirty(), "R3 local change clears it: the change keeps the normal pace");
+
+		cf::Token t2 = s.Issue();
+		check(!s.RetryPending() && !s.IsDirty(), "R4 a send clears it");
+		s.MarkDirty();	// change while t2 is in flight
+		s.OnResult(t2, false);
+		check(!s.RetryPending() && s.IsDirty(), "R5 failure while a local change is pending: not a bare retry (normal pace)");
+
+		cf::Token t3 = s.Issue();
+		cf::Token t4 = (s.MarkDirty(), s.Issue());
+		s.OnResult(t3, false);
+		check(s.RetryPending(), "R6 older failure with the newer write in flight: retry pending");
+		s.OnResult(t4, true);
+		check(s.RetryPending() && !s.IsDurable(), "R7 newer APPLIED does not end it: the confirming write is still due, on the interval");
+		s.OnResult(t4, false);
+		check(s.RetryPending(), "R8 a further failure keeps it");
+
+		const bool before = s.RetryPending();
+		s.OnResult(cf::Token{ 10, t4.seq }, true);
+		s.OnResult(cf::Token{ 9, s.Issued() + 1 }, false);
+		check(s.RetryPending() == before && s.IsDirty(), "R9 stale or unknown results do not touch it");
+
+		cf::Token t5 = s.Issue();
+		s.OnResult(t5, true);
+		check(!s.RetryPending() && s.IsDurable(), "R10 retry sent and APPLIED: durable, nothing pending");
+		check(cf::State(11, true).RetryPending() == false, "R11 new dirty object (first change): not a retry");
+	}
+
+	// ---------------------------------------------------------------- pacing on db's existing timers (step 1b)
+	// The rules of common/cache.h, second by second: CheckTimeout = no update for expire seconds, CheckFlushTimeout =
+	// dirty and the last flush older than expire. UpdatePlayerCache runs every second: CheckTimeout -> Flush (and
+	// UpdateItemCacheSet flushes the player's items), else CheckFlushTimeout -> Flush. The gate: on the paths that run
+	// every pass, a bare retry is flushed only when CheckFlushTimeout holds.
+	struct Paced
+	{
+		cf::State st{ 1, false };
+		long lastUpdate = 0, lastFlush = 0;
+		long expire;
+		std::deque<cf::Token> inFlight;
+		std::deque<long> sendTimes;
+		explicit Paced(long e) : expire(e) {}
+
+		void Put(long now) { st.MarkDirty(); lastUpdate = now; }
+		bool CheckTimeout(long now) const { return now - lastUpdate > expire; }
+		bool CheckFlushTimeout(long now) const { return st.IsDirty() && now - lastFlush > expire; }
+		void Flush(long now)
+		{
+			if (!st.IsDirty())
+				return;
+			inFlight.push_back(st.Issue());
+			lastFlush = now;
+			sendTimes.push_back(now);
+		}
+		// one UpdatePlayerCache pass; results of the previous second have arrived
+		void Results(bool bApplied)
+		{
+			while (!inFlight.empty())
+			{
+				st.OnResult(inFlight.front(), bApplied);
+				inFlight.pop_front();
+			}
+		}
+		void Pass(long now, bool gated, bool bApplied)
+		{
+			Results(bApplied);
+			if (CheckTimeout(now))
+			{
+				if (!gated || !st.RetryPending() || CheckFlushTimeout(now))
+					Flush(now);
+			}
+			else if (CheckFlushTimeout(now))
+				Flush(now);
+		}
+	};
+
+	void TestPacing()
+	{
+		const long kPlayer = 420, kItem = 300;	// db defaults: g_iPlayerCacheFlushSeconds, g_iItemCacheFlushSeconds
+		for (long e : { kPlayer, kItem })
+		{
+			const std::string tag = e == kPlayer ? "player 420 s" : "item 300 s";
+			// Logged out at t=0 with one change; every write is refused (PERMANENT); 1800 s observed
+			Paced ungated(e), gated(e);
+			for (Paced* p : { &ungated, &gated })
+				p->Put(0);
+			for (long t = 1; t <= 1800; ++t)
+			{
+				ungated.Pass(t, false, false);
+				gated.Pass(t, true, false);
+			}
+			check(ungated.sendTimes.size() > 1000, "T1 " + tag + ": without the gate an idle failed cache is re-written every pass (" +
+				std::to_string(ungated.sendTimes.size()) + " writes in 1800 s)");
+			bool spaced = true;
+			for (size_t i = 1; i < gated.sendTimes.size(); ++i)
+				spaced = spaced && gated.sendTimes[i] - gated.sendTimes[i - 1] > e;
+			check(spaced && gated.sendTimes.size() <= static_cast<size_t>(1800 / e + 1) && gated.sendTimes.size() >= 2,
+				"T2 " + tag + ": with the gate retries are spaced by more than the flush interval (" + std::to_string(gated.sendTimes.size()) + " writes)");
+			check(gated.st.IsDirty() && gated.st.RetryPending() && !gated.st.IsDurable(), "T3 " + tag + ": still kept, still a retry (PERMANENT never discards)");
+
+			// Success path: the same schedule of local changes, every write APPLIED -> identical send times
+			Paced a(e), b(e);
+			const long changes[] = { 5, 30, 31, 200, 640, 641, 900, 1500 };
+			size_t ci = 0;
+			for (long t = 1; t <= 2400; ++t)
+			{
+				if (ci < sizeof(changes) / sizeof(changes[0]) && changes[ci] == t)
+				{
+					a.Put(t);
+					b.Put(t);
+					++ci;
+				}
+				a.Pass(t, false, true);
+				b.Pass(t, true, true);
+			}
+			check(a.sendTimes == b.sendTimes && !a.sendTimes.empty() && b.st.IsDurable(),
+				"T4 " + tag + ": success path unchanged by the gate (same " + std::to_string(a.sendTimes.size()) + " send times)");
+
+			// A failure followed by a local change: the change is written at the pace of a cache that never failed
+			Paced ref(e), d(e);
+			for (Paced* p : { &ref, &d })
+				p->Put(0);
+			bool failed = false;
+			for (long t = 1; t <= 2000; ++t)
+			{
+				if (t == e + 10)
+				{
+					ref.Put(t);
+					d.Put(t);
+				}
+				const bool dOk = failed || d.inFlight.empty();	// only d's first write fails
+				if (!d.inFlight.empty())
+					failed = true;
+				ref.Pass(t, true, true);
+				d.Pass(t, true, dOk);
+			}
+			check(ref.sendTimes == d.sendTimes && d.st.IsDurable(), "T5 " + tag + ": a local change after a failure is sent when a never-failed cache would send it (" +
+				std::to_string(d.sendTimes.size()) + " sends, " + std::to_string(d.sendTimes.empty() ? 0 : d.sendTimes.back()) + " s last)");
+		}
+
+		// Items flushed through UpdateItemCacheSet: every pass while their owner's player cache is idle (CheckTimeout),
+		// besides UpdateItemCache's own CheckFlushTimeout. Here an idle owner from t=0.
+		{
+			// success path: an item changed shortly after its own flush is written by the set path at once, gate or not
+			Paced ungated(kItem), gated(kItem);
+			for (long t = 1; t <= 1200; ++t)
+			{
+				for (Paced* p : { &ungated, &gated })
+				{
+					if (t == 10 || t == 320 || t == 700)
+						p->Put(t);
+					p->Results(true);
+					const bool g = p == &gated;
+					if (!g || !p->st.RetryPending() || p->CheckFlushTimeout(t))	// UpdateItemCacheSet (owner idle)
+						p->Flush(t);
+					if (p->CheckFlushTimeout(t))	// UpdateItemCache
+						p->Flush(t);
+				}
+			}
+			check(ungated.sendTimes == gated.sendTimes && gated.sendTimes.size() == 3 && gated.sendTimes[1] == 320,
+				"T6 item set path, success: same send times with the gate (changes written in the same pass: " +
+				std::to_string(gated.sendTimes.size()) + " sends)");
+		}
+		{
+			// failure: every write refused; the set path runs every pass
+			Paced ungated(kItem), gated(kItem);
+			for (Paced* p : { &ungated, &gated })
+				p->Put(1);
+			for (long t = 1; t <= 1800; ++t)
+			{
+				for (Paced* p : { &ungated, &gated })
+				{
+					p->Results(false);
+					const bool g = p == &gated;
+					if (!g || !p->st.RetryPending() || p->CheckFlushTimeout(t))
+						p->Flush(t);
+					if (p->CheckFlushTimeout(t))
+						p->Flush(t);
+				}
+			}
+			bool spaced = true;
+			for (size_t i = 1; i < gated.sendTimes.size(); ++i)
+				spaced = spaced && gated.sendTimes[i] - gated.sendTimes[i - 1] > kItem;
+			check(ungated.sendTimes.size() > 800 && spaced && gated.sendTimes.size() <= static_cast<size_t>(1800 / kItem + 1),
+				"T7 item set path, failure: without the gate " + std::to_string(ungated.sendTimes.size()) + " writes, with it " +
+				std::to_string(gated.sendTimes.size()) + " spaced by the item interval");
+		}
+	}
 }
 
 int main()
 {
+	TestRetryPending();
+	TestPacing();
 	TestStateMachine();
 	TestItems();
 	TestGenerations();
