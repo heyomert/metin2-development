@@ -132,7 +132,7 @@ bir cümle ("neyi kontrol ettim") yeter; **Orta**'da ilgili maddeler; **Yüksek*
 
 ## 7. Regresyon ailesi seçimi
 
-Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-22). Her PR'da hepsi koşulmaz: değişikliğin
+Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-23). Her PR'da hepsi koşulmaz: değişikliğin
 dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile seçilmezse PR'da `Etkilenmiyor — <neden>` yazılır.
 
 | Değişiklik türü (örnek) | Etkilenebilecek garanti | Zorunlu senaryolar |
@@ -147,7 +147,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | İmparatorluk değiştirme / hesap düzeyi durum | hesaptaki loncalı karakterin değişimi engellemesi, DB hatasında fail-closed, yang/item/bekleme süresinin yalnız başarıda alınması | RB-01, RB-06, RB-21 |
 | Lonca savaşı bahsi / quest metni (`translate*.lua`) | bahis ve iade yang korunumu, quest'in her dilde çökmeden çalışması | RB-06, RB-10, RB-17 + dil dosyası yer tutucu kontrolü |
 | Ekonomi / item (drop, craft, kullanım) | kayıt, çift/kayıp, kalıcılık | RB-06, RB-09, RB-10 (+ ticaret/depo yolu değiştiyse RB-04/RB-05) |
-| SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği | RB-03, RB-07…RB-14 + `tools/sql-reliability` (S1–S12, sqlprobe) |
+| SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği, başarısız yazımda önbelleğin bırakılmaması | RB-03, RB-07…RB-14, RB-23 + `tools/sql-reliability` (S1–S12, sqlprobe), `tools/db-cache` |
 | Log / telemetri | gizlilik, defter tutarlılığı | RB-14 |
 
 Seçim gerekçesi etki analizine yazılır ("hangi garanti, neden bu senaryolar"). Yeni bir garanti ortaya çıkarsa senaryo

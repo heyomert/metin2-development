@@ -15,6 +15,7 @@
 class CPlayerTableCache;
 class CItemCache;
 class CItemPriceListTableCache;
+struct TCacheFlushTicket;
 
 class CPacketInfo
 {
@@ -97,6 +98,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	void	MainLoop();
 	void	Quit();
+	void	FinishCacheShutdown();	// after CDBManager::Quit: reads the shutdown flush results, reports, frees the caches
 
 	void	SetTablePostfix(const char* c_pszTablePostfix);
 	void	SetPlayerIDStart(int iIDStart);
@@ -117,7 +119,6 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	void			CreateItemCacheSet(DWORD dwID);
 	TItemCacheSet *		GetItemCacheSet(DWORD dwID);
-	void			FlushItemCacheSet(DWORD dwID);
 
 	CItemCache *		GetItemCache(DWORD id);
 	void			PutItemCache(TPlayerItem * pNew, bool bSkipQuery = false);
@@ -192,6 +193,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	CPeer *		GetPeer(IDENT ident);
 
 	int		AnalyzeQueryResult(SQLMsg * msg);
+	void		OnCacheFlushResult(SQLMsg * msg, TCacheFlushTicket * pTicket);	// frees pTicket
 	int		AnalyzeErrorMsg(CPeer * peer, SQLMsg * msg);
 
 	int		Process();
@@ -489,6 +491,8 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	{
 	    DWORD	pid;
 	    time_t	time;
+	    bool	bFlushed;	// the logout timeout's flush was sent
+	    bool	bHeld;		// a write failed: the caches stay until a retry is applied (reported once per entry)
 
 	    bool operator < (const TLogoutPlayer & r) 
 	    {
@@ -504,7 +508,11 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	void UpdateLogoutPlayer();
 	void UpdateItemCacheSet(DWORD pid);
 
-	void FlushPlayerCacheSet(DWORD pid);
+	// A player's caches (player table + item set) are written and dropped together (2b-1)
+	void FlushPlayerCaches(DWORD pid, bool bGated);
+	bool IsPlayerCacheDurable(DWORD pid);
+	bool IsPlayerCacheDirty(DWORD pid);	// a change or a failed write not yet written again
+	bool ReleasePlayerCachesIfDurable(DWORD pid);
 
 	void SendSpareItemIDRange(CPeer* peer);
 

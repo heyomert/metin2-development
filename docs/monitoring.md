@@ -189,11 +189,26 @@ değiştirdi ve sonuç/politika/aşama alanlarını, kuyruk baytını ve SQL hat
 
 **db'ye özel (`kind=sum`, Δ):** `save_player_ok/_err`, `save_item_ok/_err`, `destroy_item_ok/_err`, `save_quest_ok/_err`,
 `save_safebox_ok/_err`, `award_taken_ok/_err`. `CClientManager::AnalyzeQueryResult` girişinde, peer aranmadan önce
-sayılır (cache flush kayıtları `dwIdent=0` ile gelir ve peer'siz erken dönüşe düşer; sayım onlardan önce).
-- `_err` = **son deneme hatalı, o SAVE uygulanmadı**. Kayıtlar tam satır yazar; aynı satırın sonraki başarılı SAVE'i bunu
-  düzeltir. Kalıcı kayıp ancak ondan önce önbellekten düşerse ya da süreç kapanırsa olur; sayaç bunu **kanıtlamaz**.
-- Kapanıştaki cache flush'ın sonuçları hiç işlenmez (ana döngü bitmiştir): bu alanlarda yoktur; sadece `player/main`
-  bağlantısının `err_total`'ında ve `unexecuted_at_quit`'te görünür.
+sayılır.
+- `_err` = **son deneme hatalı, o SAVE uygulanmadı** (AMBIGUOUS ise uygulanmış olabilir). Kayıtlar tam satır yazar.
+  2b-1'den beri (`docs/worklog/2026-10-16-db-cache-save-ack-2b1.md`) player ve item **önbelleği** başarısız yazımdan sonra
+  bırakılmaz ve mevcut flush aralığında tekrar yazılır; db prosesi yaşadığı sürece kayıp olmaz. Quest, depo yang'ı, depo/mall
+  item'ı ve önbelleksiz item silme önbelleksiz yazılır (A-47): onların `_err`'i hâlâ kayıp olabilir.
+- Kapanış: player/item önbellek flush'ının sonuçları son pencerede bu alanlara girer (`FinishCacheShutdown`); quest/depo
+  sonuçları kapanışta okunmaz, yalnız `player/main` bağlantısının `err_total`'ında ve `unexecuted_at_quit`'te görünür.
+
+**db önbelleği (`kind=sum`, 2b-1):**
+
+| Alan | Tür | Anlam |
+|---|---|---|
+| `cache_write_failed` | anlık | son yazım sonucu başarısız olan player/item önbelleği nesnesi sayısı. Önbelleğin kendi durumu: çevrimiçi, çıkmış ya da relog ediyor olsun aynıdır; daha yeni bir yazım uygulanınca düşer. >0 sürüyorsa kayıtlar reddediliyor (PERMANENT önbellek atılmaz, süresiz tekrar denenir) |
+| `cache_held` | anlık | çıkış zaman aşımını (600 sn) geçmiş ama önbelleği henüz bırakılmamış oyuncu sayısı: yazım başarısız ya da hâlâ uçuşta. Veritabanına ulaşılamadığında yazım hata vermez, uçuşta kalır; o durumda `cache_write_failed` 0, `cache_held` büyür. Relog (ve seçim ekranı reconnect'inin yeniden kurduğu çıkış kaydı) sayıdan düşürür |
+| `cache_stale` | Δ | sahibi zorla kaldırılmış ya da yeniden yaratılmış önbelleğin yazım sonucu (karakter silme, depo/mall taşıması); bilgi amaçlı |
+| `cache_unsaved_at_quit` | Δ | yalnız son pencerede: kapanışta yazımı onaylanmamış player/item önbelleği. db `syserr` satırları `SHUTDOWN: player cache not confirmed saved pid=…`, `SHUTDOWN: N item cache(s) of owner … not confirmed saved`; hepsi onaylıysa syslog'da `SHUTDOWN: every player and item cache write confirmed` |
+
+db `syserr`'inde `CACHE_HOLD: pid … kept after logout, a write failed; retried on the flush interval` (kayıt başına bir kez),
+syslog'da `CACHE_HOLD: pid … logged in again, its kept caches are used` ve `… released`. Bellek: bekletilen oyuncu başına kabaca
+20–25 KB (player tablosu + item'lar); yoğun hata/kesinti modu yük testinde ölçülmedi (A-48).
 
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki
@@ -369,6 +384,7 @@ dosyalar `0600 root`) **okuyamaz**. Root gerektirmeyen ortak salt-okuma grubu Fa
 | Döngü mü, işletim sistemi mi? | `iter_gap_max_us` büyük ama `work_max_us` küçük → süreç çalışamadı (CPU/swap/VM); dbstat `load1`, `mem_free_mb`, `swap_used_mb` | yukarıdaki iki özet |
 | MariaDB mi, disk mi? | dbstat: `row_lock_waits/time_ms`, `deadlocks`, `table_locks_waited`, `threads_running`, `ms_w`, `qlen`, `busy_pct`, `mariadbd` CPU | `m2metrics.py --dbstat` (root ya da `m2stat`/`wheel`) |
 | SQL kuyruğu mu? | `log/sql_*.log`: `kind=sum` (kuyruk, en eski bekleyen, takılma, hata/tekrar, sonuç/politika, db'de SAVE sonuçları), anormallikte `kind=conn` | `m2metrics.py --sql --hours 1`; "SQL (sql_*.log)" bölümü |
+| Oyuncu verisi önbellekte mi tutuluyor (kayıt reddediliyor mu)? | `log/sql_*.log` `cache_write_failed`, `cache_held`; db `syserr` `CACHE_HOLD`; kapanışta `SHUTDOWN: … not confirmed saved` | `grep -o 'cache_[a-z_]*=[0-9]*'` son satırlar; ayrıntı "db önbelleği" tablosu |
 | Hangi SQL ifadeleri uygulanmadı? | `log/sql_failures_*.log` (bağlantı, aile, sonuç, politika; değer yok) | `m2metrics.py --failures --hours 1` (root ya da dosya sahibi; `0600`) |
 | Yedek mi? | `status-backup-hot` (`lock_ms`, `duration_s`, zaman); dakika :17'de çalışır | `/var/backups/m2dev/status-*` (root) |
 | Son yedek/geri yükleme testi sağlam mı? | `status-backup-*`, `status-restore-test` (`result`, zaman → yaş), yedek makinesinde `status-pull`/`status-daily` | `docs/backup.md` |

@@ -19,7 +19,7 @@ namespace
 	const char* const SLOT_NAMES[SQL_MAX_NUM] = { "player", "account", "common", "hotbackup" };
 }
 
-CDBMetrics::CDBMetrics() : m_bEnabled(false)
+CDBMetrics::CDBMetrics() : m_bEnabled(false), m_ullCacheStale(0), m_iCacheHeld(0), m_iCacheWriteFailed(0), m_ullCacheUnsavedAtQuit(0)
 {
 	for (int i = 0; i < SAVE_MAX; ++i)
 		m_aullOk[i] = m_aullErr[i] = 0;
@@ -101,22 +101,27 @@ void CDBMetrics::Shutdown()
 
 void CDBMetrics::Emit(bool bFinal)
 {
-	// Δ of this window: SAVE results that reached AnalyzeQueryResult. Results of the cache flush at shutdown are
-	// never popped (the main loop has ended), so they are not in here; they only show on the connection lines.
-	char extra[512];
+	// Δ of this window: SAVE results that reached AnalyzeQueryResult, and in the final window the player/item results
+	// of the shutdown cache flush (CClientManager::FinishCacheShutdown); quest/safebox results at shutdown are never
+	// read, they only show on the connection lines. cache_held and cache_write_failed are current values, the other
+	// cache_* fields are Δ.
+	char extra[640];
 	snprintf(extra, sizeof(extra),
 		" save_player_ok=%llu save_player_err=%llu save_item_ok=%llu save_item_err=%llu"
 		" destroy_item_ok=%llu destroy_item_err=%llu save_quest_ok=%llu save_quest_err=%llu"
-		" save_safebox_ok=%llu save_safebox_err=%llu award_taken_ok=%llu award_taken_err=%llu",
+		" save_safebox_ok=%llu save_safebox_err=%llu award_taken_ok=%llu award_taken_err=%llu"
+		" cache_stale=%llu cache_held=%d cache_write_failed=%d cache_unsaved_at_quit=%llu",
 		(unsigned long long) m_aullOk[SAVE_PLAYER], (unsigned long long) m_aullErr[SAVE_PLAYER],
 		(unsigned long long) m_aullOk[SAVE_ITEM], (unsigned long long) m_aullErr[SAVE_ITEM],
 		(unsigned long long) m_aullOk[DESTROY_ITEM], (unsigned long long) m_aullErr[DESTROY_ITEM],
 		(unsigned long long) m_aullOk[SAVE_QUEST], (unsigned long long) m_aullErr[SAVE_QUEST],
 		(unsigned long long) m_aullOk[SAVE_SAFEBOX], (unsigned long long) m_aullErr[SAVE_SAFEBOX],
-		(unsigned long long) m_aullOk[AWARD_TAKEN], (unsigned long long) m_aullErr[AWARD_TAKEN]);
+		(unsigned long long) m_aullOk[AWARD_TAKEN], (unsigned long long) m_aullErr[AWARD_TAKEN],
+		(unsigned long long) m_ullCacheStale, m_iCacheHeld, m_iCacheWriteFailed, (unsigned long long) m_ullCacheUnsavedAtQuit);
 
 	for (int i = 0; i < SAVE_MAX; ++i)
 		m_aullOk[i] = m_aullErr[i] = 0;
+	m_ullCacheStale = m_ullCacheUnsavedAtQuit = 0;
 
 	// db quits its SQL connections before this final window, so the copy-queue leftovers are counted
 #ifdef OS_WINDOWS

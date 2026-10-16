@@ -65,6 +65,11 @@ bayrak gereksiz ve SQL enjeksiyonunu büyütür → **Öneri: kapat** (stored pr
    kanıtlanmadı:** önbellek item kimliğiyle tek kayıt tuttuğu için kod okumama göre X iki yerde olmaz. Doğrulama:
    `docs/engineering/db-step1-measurement.md` → ticaret testi.
 
+**2b-1 (2026-10-16, `docs/worklog/2026-10-16-db-cache-save-ack-2b1.md`):** player ve item **önbelleği** için bu yol kapandı:
+adım 2'de kirli bayrak sonuca kadar korunur, adım 4'te sonuç okunur, adım 5'te önbellek yalnız yazımı onaylanınca (player ve item
+seti birlikte) bırakılır; RB-23 BEFORE kaybı kanıtladı, AFTER PASS. db prosesi çökerse yazılmamış veri yine kaybolur; önbelleksiz
+yazmalar (quest, depo, depo/mall item'ı, önbelleksiz silme; A-47) ve D-8 açık.
+
 `item`'a `db` içinden üç bağlantı yazıyor: `REPLACE` ana bağlantı (`db/Cache.cpp:143`), `INSERT` senkron
 (`db/ClientManager.cpp:748`), `DELETE` async (`:1546`). InnoDB satır kilitleri bu bağlantılar arasında çakışabilir.
 Kilitlenme olasılığı **Bilinmiyor** (yük testinde `Innodb_deadlocks` ile ölçülecek). `item`/`quest` bugün zaten InnoDB.
@@ -118,7 +123,8 @@ Her madde mevcut repoya ve ölçüme dayanıyor.
 2. **AsyncSQL ve kayıt güvenilirliği (bug düzeltmesi, motordan bağımsız):** kuyruk başı tıkanmasız ve sınırlı retry;
    kalıcı hatalar listeden çıkar (kaydedilir + sayılır, kuyruğu kilitlemez); 1213/1205 güvenle tekrar; 2013 sadece güvenli
    sınıf; kapanışta kopya kuyruğu da boşaltılır ve sayılır; `CLIENT_MULTI_STATEMENTS` kapanır; `db`'de başarısız
-   `*_SAVE` önbelleği tekrar kirli işaretler (bir sonraki flush yeniden dener). Hata enjeksiyonuyla test (bölüm 8).
+   `*_SAVE` önbelleği tekrar kirli işaretler (bir sonraki flush yeniden dener; **player/item önbelleği için 2b-1'de yapıldı**,
+   önbelleksiz yazmalar A-47). Hata enjeksiyonuyla test (bölüm 8).
    **Devreye almadan önce:** roadmap T-1 (`syserr.log` yeniden başlatmada korunur) ve T-2 / 1.9 (çalışan binary'nin
    sürümü kesin bilinir); önce/sonra karşılaştırmasında hata kanıtı ve ölçülen binary kanıtlanabilsin.
 3. **Şema yönetimi:** migration dizini + `schema_migrations` + uygulama script'i + motor kuralı (D-1), D-5 düzeltmeleri.

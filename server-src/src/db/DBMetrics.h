@@ -21,6 +21,14 @@ class CDBMetrics : public singleton<CDBMetrics>
 		// Every query result handed to CClientManager::AnalyzeQueryResult, before anything else looks at it
 		void	NoteResult(int iType, unsigned int uiFinalErrno);
 
+		// Player/item cache writes (step 2b-1)
+		void	NoteCacheStale() { ++m_ullCacheStale; }	// result of a write whose cache object is gone or replaced
+		// logged-out players past the logout timeout whose caches are not dropped yet (a write failed or is in flight)
+		void	SetCacheHeld(int iHeld) { m_iCacheHeld = iHeld; }
+		// player/item cache objects whose newest write failed: their own state, online or logged out
+		void	SetCacheWriteFailed(int iCaches) { m_iCacheWriteFailed = iCaches; }
+		void	NoteUnsavedAtQuit(unsigned int uCaches) { m_ullCacheUnsavedAtQuit += uCaches; }
+
 	private:
 		enum ESave
 		{
@@ -41,6 +49,10 @@ class CDBMetrics : public singleton<CDBMetrics>
 
 		uint64_t	m_aullOk[SAVE_MAX];
 		uint64_t	m_aullErr[SAVE_MAX];
+		uint64_t	m_ullCacheStale;			// Δ per window
+		int			m_iCacheHeld;				// current value
+		int			m_iCacheWriteFailed;		// current value
+		uint64_t	m_ullCacheUnsavedAtQuit;	// Δ (only the final window can have it)
 };
 
 #endif

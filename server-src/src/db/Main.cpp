@@ -109,6 +109,9 @@ int main()
 	if (dwPending)
 		sys_err("SHUTDOWN: %u SQL message(s) still pending after Quit", (unsigned) dwPending);
 
+	// The results of the shutdown cache flush are all in now: report what was not confirmed saved, free the caches
+	CClientManager::instance().FinishCacheShutdown();
+
 	// After the SQL connections have quit (what their workers left unexecuted is now countable), before the log closes
 	DBMetrics.Shutdown();
 
