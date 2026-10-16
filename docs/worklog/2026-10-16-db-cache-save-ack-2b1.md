@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#36](https://github.com/heyomert/metin2-development/pull/36) (draft; kod `e9d48b0fc`,
+- **PR / commit:** [heyomert/metin2-development#36](https://github.com/heyomert/metin2-development/pull/36) (merge `55ee9a8aa`, 2026-10-16; kod `e9d48b0fc`,
   `ea11df735`, `40638fafa`, telemetri `71423a5d6`; RB-23 BEFORE/AFTER ve telemetri doğrulaması runtime **PASS**, 2026-10-13/16)
 
 ## Problem / hedef
