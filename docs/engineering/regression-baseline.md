@@ -341,5 +341,31 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   (exact `71423a5d6e6b`, `RbTele23` pid 35): seçim reconnect'i + relog boyunca `cache_write_failed=2`, `logged in again` satırı,
   trigger kalkınca 0; **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb23/`.
 
+### RB-24 Reddedilen quest kaydı: relog son quest durumunu korur (db 2b-2)
+- **Amaç:** çıkıştaki quest bayrağı yazımı reddedilirse relog oyuncuyu eski quest adımına döndürmez; hata kalkınca son değer DB'ye
+  yazılır (`docs/worklog/2026-10-16-quest-save-ack-2b2.md`). Item, yang, exp ya da seviye kullanılmaz.
+- **Ön koşul:** izole fixture hesabı (Claude hesap açamıyor; `pr2b`/`pr2c`); client'tan açılmış, bir kez girilmiş, mektuba
+  tıklanmamış **seviye 1** karakter (`main_quest_lv1.__status` giriş mektubu adımında). Servis durdurulur, consistent yedek, taban ve
+  fixture dışı parmak izleri. Enjeksiyon: yalnız fixture'ın `main_quest_lv1` / `__status` satırını **başka bir değere** çeviren
+  `REPLACE`'i reddeden `BEFORE INSERT ON quest` trigger'ı (`SIGNAL 45000`, 1644; `DELIMITER` içeren dosyadan), önce geçici MariaDB'de
+  dry run, sonra fixture satırında doğrulama.
+- **Adımlar:** (a) gir, sol taraftaki görev mektubuna tıkla, metni **OK ile kapat** (durum `gototeacher`), client'ı tamamen kapat;
+  (b) relog (trigger aktif), mektup var mı bak, OK'leme, çık; (c) trigger'ı kaldır, zamanlayıcı tekrar denemesini bekle; temizlik
+  ve normal giriş.
+- **Kanıt:** db SQL hata defteri `replace.quest` errno 1644 (zamanları); DB'de `main_quest_lv1.__status`; game syslog
+  `QUEST_LOAD` satırındaki `main_quest_lv1.__status <değer>`; db `QUEST_LOAD: count N PID <pid>`; `sql_*.log` `save_quest_ok/_err`,
+  `quest_pending`, `quest_write_failed`.
+- **PASS (AFTER):** (a) reddedilir, DB taban değerde, `quest_pending=1 quest_write_failed=1`; (b) game'in yüklediği değer yeni durum
+  (DB hâlâ taban), mektup görünmez; (c) tekrar denemeler son gönderimden ~421 sn arayla, trigger kalkınca APPLIED, DB yeni durumda,
+  telemetri 0; fixture dışı parmak izleri aynı. BEFORE'da (b)'de mektup ve ilk metin geri gelir (kayıp).
+- **Kanıtlamadığı:** AMBIGUOUS/NOT_DELIVERED (yalnız PERMANENT enjekte ediliyor), değer 0 (`DELETE`), bekleyen yazımla karakter
+  silme, onaylanmamış yazımla kapanış — yalnız birim/model (`tools/db-cache/test-quest-write-set.cpp`); eski AMBIGUOUS yazımın daha
+  yeni yazımdan sonra uygulanması (Unverified); A-44, D-8, event flag/`withdraw_time`, depo/mall item.
+- **İlk koşular (PR #37; tekrar ölçüt değil):** BEFORE 2026-10-16, kurulu `71423a5d6e6b`, `RbQuest24` (pid 36): çıkış kaydı 21:39:16
+  reddedildi, relog `QUEST_LOAD … -596781658`, mektup ve ilk metin geri geldi → **kayıp kanıtlandı.** AFTER 2026-10-16, exact
+  `710f6d99c17a`, `RbQuestA24` (pid 37): 23:00:12 reddedildi; trigger aktifken relog `main_quest_lv1.__status -1147521841`
+  (birleştirildi; DB `-596781658`), mektup yok; tekrar denemeler 23:09:10 (reddedildi) ve 23:16:11 (APPLIED), telemetri 0 → **PASS.**
+  Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb24/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

@@ -192,10 +192,12 @@ değiştirdi ve sonuç/politika/aşama alanlarını, kuyruk baytını ve SQL hat
 sayılır.
 - `_err` = **son deneme hatalı, o SAVE uygulanmadı** (AMBIGUOUS ise uygulanmış olabilir). Kayıtlar tam satır yazar.
   2b-1'den beri (`docs/worklog/2026-10-16-db-cache-save-ack-2b1.md`) player ve item **önbelleği** başarısız yazımdan sonra
-  bırakılmaz ve mevcut flush aralığında tekrar yazılır; db prosesi yaşadığı sürece kayıp olmaz. Quest, depo yang'ı, depo/mall
-  item'ı ve önbelleksiz item silme önbelleksiz yazılır (A-47): onların `_err`'i hâlâ kayıp olabilir.
-- Kapanış: player/item önbellek flush'ının sonuçları son pencerede bu alanlara girer (`FinishCacheShutdown`); quest/depo
-  sonuçları kapanışta okunmaz, yalnız `player/main` bağlantısının `err_total`'ında ve `unexecuted_at_quit`'te görünür.
+  bırakılmaz ve mevcut flush aralığında tekrar yazılır; db prosesi yaşadığı sürece kayıp olmaz. 2b-2'den beri
+  (`docs/worklog/2026-10-16-quest-save-ack-2b2.md`) reddedilen **quest** bayrağı da tutulup yüklemelere eklenir ve tekrar yazılır.
+  Depo/mall item'ı, önbelleksiz item silme ve affect hâlâ önbelleksiz (A-47): onların `_err`'i kayıp olabilir.
+- Kapanış: player/item önbellek flush'ının ve quest yazımlarının sonuçları son pencerede bu alanlara girer
+  (`FinishCacheShutdown`); depo sonuçları kapanışta okunmaz, yalnız `player/main` bağlantısının `err_total`'ında ve
+  `unexecuted_at_quit`'te görünür.
 
 **db önbelleği (`kind=sum`, 2b-1):**
 
@@ -209,6 +211,18 @@ sayılır.
 db `syserr`'inde `CACHE_HOLD: pid … kept after logout, a write failed; retried on the flush interval` (kayıt başına bir kez),
 syslog'da `CACHE_HOLD: pid … logged in again, its kept caches are used` ve `… released`. Bellek: bekletilen oyuncu başına kabaca
 20–25 KB (player tablosu + item'lar); yoğun hata/kesinti modu yük testinde ölçülmedi (A-48).
+
+**db quest yazımları (`kind=sum`, 2b-2):**
+
+| Alan | Tür | Anlam |
+|---|---|---|
+| `quest_pending` | anlık | sonucu henüz kesinleşmemiş quest bayrağı yazımı (pid, quest, durum başına bir). Normalde ~0: girdi ms'ler içinde onaylanıp silinir; büyüyorsa yazımlar uçuşta kalıyor ya da reddediliyor |
+| `quest_write_failed` | anlık | bunlardan son yazımı başarısız olanlar. >0 sürüyorsa quest kayıtları reddediliyor; değer yüklemelerde yine en yeni hâliyle görülür ve `PLAYER_CACHE_FLUSH_SECONDS` (420 sn) aralığıyla tekrar yazılır |
+| `quest_stale` | Δ | girdisi silinmiş ya da yeniden yaratılmış yazımın sonucu (karakter silme); bilgi amaçlı |
+| `quest_unsaved_at_quit` | Δ | yalnız son pencerede: kapanışta onaylanmamış quest yazımı. db `syserr`'inde `SHUTDOWN: N quest flag write(s) of pid … not confirmed saved`; özet satırı `SHUTDOWN: … player, … item cache(s) and … quest flag write(s) not confirmed saved` |
+
+Sınır: db çöker ya da yeniden başlarsa tutulan yazılmamış quest değerleri kaybolur (D-8); game→db yolunda kaybolan kayıt görülmez
+(A-44); pid 0 event flag'leri izlenmez.
 
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki

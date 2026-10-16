@@ -28,6 +28,29 @@ extern int g_test_server;
 extern int g_log;
 extern std::string g_stLocale;
 extern std::string g_stLocaleNameColumn;
+
+// The quest write a ReturnQuery result belongs to (2b-2): allocated with the write (the query's pvData), freed when
+// its result is handled. Holds the key, not the entry: the entry may be gone or replaced by then.
+struct TQuestSaveTicket
+{
+	quest_write::Key	key;
+	cache_flush::Token	token;
+};
+
+namespace
+{
+	// The statement QUERY_QUEST_SAVE always sent: DELETE for value 0, REPLACE otherwise
+	void BuildQuestSaveQuery(char * szQuery, size_t size, DWORD dwPID, const char * c_pszName, const char * c_pszState, long lValue)
+	{
+		if (lValue == 0)
+			snprintf(szQuery, size, "DELETE FROM quest%s WHERE dwPID=%d AND szName='%s' AND szState='%s'",
+					GetTablePostfix(), dwPID, c_pszName, c_pszState);
+		else
+			snprintf(szQuery, size, "REPLACE INTO quest%s (dwPID, szName, szState, lValue) VALUES(%d, '%s', '%s', %ld)",
+					GetTablePostfix(), dwPID, c_pszName, c_pszState, lValue);
+	}
+}
+
 bool CreateItemTableFromRes(MYSQL_RES * res, std::vector<TPlayerItem> * pVec, DWORD dwPID);
 
 DWORD g_dwUsageMax = 0;
@@ -206,6 +229,10 @@ void CClientManager::MainLoop()
 	for (itertype(m_map_itemCache) it2 = m_map_itemCache.begin(); it2 != m_map_itemCache.end(); ++it2)
 		it2->second->Flush();
 
+	// Refused quest flag writes once more with their current values (2b-2); their results are read there too
+	for (const quest_write::Write & w : m_questWrites.DueRetries(time(0), -1))
+		SendQuestWrite(w);
+
 	// MYSHOP_PRICE_LIST
 	//
 	// 개인상점 아이템 가격 리스트 Flush
@@ -244,6 +271,12 @@ void CClientManager::FinishCacheShutdown()
 				CDBMetrics::instance().NoteResult(qi->iType, msg->uiFinalErrno);
 				if (qi->pvData)
 					OnCacheFlushResult(msg, (TCacheFlushTicket *) qi->pvData);
+				break;
+
+			case QID_QUEST_SAVE:
+				CDBMetrics::instance().NoteResult(qi->iType, msg->uiFinalErrno);
+				if (qi->pvData)
+					OnQuestSaveResult(msg, (TQuestSaveTicket *) qi->pvData);
 				break;
 
 			default:	// nothing else is handled after the main loop (as before); only the query info is freed
@@ -290,9 +323,16 @@ void CClientManager::FinishCacheShutdown()
 		delete it->second;	// the sets only point at the item caches freed above
 	m_map_pkItemCacheSetPtr.clear();
 
+	unsigned int uQuest = 0;
+	m_questWrites.ForEachUnconfirmedPid([&uQuest](uint32_t pid, size_t n) {
+		uQuest += (unsigned int) n;
+		sys_err("SHUTDOWN: %u quest flag write(s) of pid %u not confirmed saved", (unsigned int) n, pid);
+	});
+
 	CDBMetrics::instance().NoteUnsavedAtQuit(uPlayers + uItems);
-	if (uPlayers || uItems)
-		sys_err("SHUTDOWN: %u player and %u item cache(s) not confirmed saved", uPlayers, uItems);
+	CDBMetrics::instance().NoteQuestUnsavedAtQuit(uQuest);
+	if (uPlayers || uItems || uQuest)
+		sys_err("SHUTDOWN: %u player, %u item cache(s) and %u quest flag write(s) not confirmed saved", uPlayers, uItems, uQuest);
 	else
 		sys_log(0, "SHUTDOWN: every player and item cache write confirmed");
 }
@@ -478,25 +518,44 @@ void CClientManager::QUERY_QUEST_SAVE(CPeer * pkPeer, TQuestTable * pTable, DWOR
 
 	int iSize = dwLen / sizeof(TQuestTable);
 
-	char szQuery[1024];
-
 	for (int i = 0; i < iSize; ++i, ++pTable)
 	{
-		if (pTable->lValue == 0)
+		// A character's flag: kept until its write is confirmed and merged into its loads (2b-2)
+		if (quest_write::Set::Tracks(pTable->dwPID))
 		{
-			snprintf(szQuery, sizeof(szQuery),
-					"DELETE FROM quest%s WHERE dwPID=%d AND szName='%s' AND szState='%s'",
-					GetTablePostfix(), pTable->dwPID, pTable->szName, pTable->szState);
-		}
-		else
-		{
-			snprintf(szQuery, sizeof(szQuery),
-					"REPLACE INTO quest%s (dwPID, szName, szState, lValue) VALUES(%d, '%s', '%s', %ld)",
-					GetTablePostfix(), pTable->dwPID, pTable->szName, pTable->szState, static_cast<long>(pTable->lValue));
+			SendQuestWrite(m_questWrites.Save(quest_write::Key{ pTable->dwPID, pTable->szName, pTable->szState }, pTable->lValue, time(0)));
+			continue;
 		}
 
+		char szQuery[1024];
+		BuildQuestSaveQuery(szQuery, sizeof(szQuery), pTable->dwPID, pTable->szName, pTable->szState, static_cast<long>(pTable->lValue));
 		CDBManager::instance().ReturnQuery(szQuery, QID_QUEST_SAVE, pkPeer->GetHandle(), NULL);
 	}
+}
+
+void CClientManager::SendQuestWrite(const quest_write::Write & w)
+{
+	char szQuery[1024];
+	BuildQuestSaveQuery(szQuery, sizeof(szQuery), w.key.pid, w.key.name.c_str(), w.key.state.c_str(), static_cast<long>(w.value));
+	CDBManager::instance().ReturnQuery(szQuery, QID_QUEST_SAVE, 0, new TQuestSaveTicket{ w.key, w.token });
+}
+
+void CClientManager::OnQuestSaveResult(SQLMsg * msg, TQuestSaveTicket * pTicket)
+{
+	// The entry was dropped (character delete) or replaced: that write is superseded
+	if (!m_questWrites.OnResult(pTicket->key, pTicket->token, msg->eResult == ESQLResult::APPLIED))
+		CDBMetrics::instance().NoteQuestStale();
+
+	delete pTicket;
+}
+
+// A refused quest write is written again with its current value on the player flush interval, never every pass
+void CClientManager::UpdateQuestWrites()
+{
+	for (const quest_write::Write & w : m_questWrites.DueRetries(time(0), g_iPlayerCacheFlushSeconds))
+		SendQuestWrite(w);
+
+	CDBMetrics::instance().SetQuestWrites((int) m_questWrites.Size(), (int) m_questWrites.FailedCount());
 }
 
 void CClientManager::QUERY_SAFEBOX_LOAD(CPeer * pkPeer, DWORD dwHandle, TSafeboxLoadPacket * packet, bool bMall)
@@ -2708,6 +2767,12 @@ int CClientManager::AnalyzeQueryResult(SQLMsg * msg)
 			delete qi;
 			return true;
 
+		case QID_QUEST_SAVE:	// before the peer check: tracked quest writes are sent with ident 0 (2b-2)
+			if (qi->pvData)
+				OnQuestSaveResult(msg, (TQuestSaveTicket *) qi->pvData);
+			delete qi;
+			return true;
+
 		case QID_GUILD_RANKING:
 			CGuildManager::instance().ResultRanking(msg->Get()->pSQLResult);
 			break;
@@ -2769,7 +2834,6 @@ int CClientManager::AnalyzeQueryResult(SQLMsg * msg)
 			break;
 
 		case QID_SAFEBOX_SAVE:
-		case QID_QUEST_SAVE:
 		case QID_ITEM_AWARD_TAKEN:
 			break;
 
@@ -2905,6 +2969,7 @@ int CClientManager::Process()
 			UpdateItemCache();
 			//로그아웃시 처리- 캐쉬셋 플러쉬
 			UpdateLogoutPlayer();
+			UpdateQuestWrites();
 
 			// MYSHOP_PRICE_LIST
 			UpdateItemPriceListCache();
