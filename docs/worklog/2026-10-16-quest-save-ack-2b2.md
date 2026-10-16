@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#37](https://github.com/heyomert/metin2-development/pull/37) (draft; kod `710f6d99c`;
+- **PR / commit:** [heyomert/metin2-development#37](https://github.com/heyomert/metin2-development/pull/37) (merge `cb26b1734`, 2026-10-16; kod `710f6d99c`;
   RB-24 BEFORE/AFTER runtime **PASS**, 2026-10-16)
 
 ## Problem / hedef
