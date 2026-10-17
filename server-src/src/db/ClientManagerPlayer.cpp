@@ -10,6 +10,7 @@
 #include "Cache.h"
 #include "DBMetrics.h"
 #include "common/player_load_guard.h"
+#include "common/player_delete_flow.h"
 
 extern bool g_bHotBackup;
 
@@ -1056,7 +1057,8 @@ void CClientManager::__QUERY_PLAYER_DELETE(CPeer* peer, DWORD dwHandle, TPlayerD
 	snprintf(szQuery, sizeof(szQuery), "SELECT p.id, p.level, p.name FROM player_index%s AS i, player%s AS p WHERE pid%u=%u AND pid%u=p.id", 
 			GetTablePostfix(), GetTablePostfix(), packet->account_index + 1, packet->player_id, packet->account_index + 1);
 
-	ClientHandleInfo * pi = new ClientHandleInfo(dwHandle, packet->player_id);
+	// The account the slot UPDATE is bound to (A-17 d21): db's own login data, game sends the pid of its account table
+	ClientHandleInfo * pi = new ClientHandleInfo(dwHandle, packet->player_id, r.id);
 	pi->account_index = packet->account_index;
 	strlcpy(pi->login, packet->login, sizeof(pi->login));
 
@@ -1101,104 +1103,157 @@ void CClientManager::__RESULT_PLAYER_DELETE(CPeer *peer, SQLMsg* msg)
 			return;
 		}
 
-		char queryStr[QUERY_MAX_LEN];
-
-		snprintf(queryStr, sizeof(queryStr), "INSERT INTO player%s_deleted SELECT * FROM player%s WHERE id=%d", 
-				GetTablePostfix(), GetTablePostfix(), pi->player_id);
-		auto pIns = CDBManager::instance().DirectQuery(queryStr);
-
-		if (pIns->Get()->uiAffectedRows == 0 || pIns->Get()->uiAffectedRows == (uint32_t)-1)
+		// A-17 d21 (RB-25): removing the slot is the commit point; nothing irreversible runs before it removed exactly
+		// that slot. The order and its decisions: common/player_delete_flow.h
+		struct SDeleteOps
 		{
-			sys_log(0, "PLAYER_DELETE FAILED %u CANNOT INSERT TO player%s_deleted", dwPID, GetTablePostfix());
+			CClientManager &	mgr;
+			CPeer *				peer;
+			ClientHandleInfo *	pi;
+			const char *		szName;
+			char				queryStr[QUERY_MAX_LEN] = {};
+			ESQLResult			eLast = ESQLResult::APPLIED;
+			unsigned int		uiLastErrno = 0;
+			ESQLResult			eArchive = ESQLResult::APPLIED;
+			unsigned int		uiArchiveErrno = 0;
 
-			peer->EncodeHeader(DG::PLAYER_DELETE_FAILED, pi->dwHandle, 1);
-			peer->EncodeBYTE(pi->account_index);
-			return;
-		}
-
-		// 삭제 성공
-		sys_log(0, "PLAYER_DELETE SUCCESS %u", dwPID);
-
-		char account_index_string[16];
-
-		snprintf(account_index_string, sizeof(account_index_string), "player_id%d", m_iPlayerIDStart + pi->account_index);
-
-		// 플레이어 테이블을 캐쉬에서 삭제한다.
-		CPlayerTableCache * pkPlayerCache = GetPlayerCache(pi->player_id);
-
-		if (pkPlayerCache)
-		{
-			m_map_playerCache.erase(pi->player_id);
-			delete pkPlayerCache;
-		}
-
-		// 아이템들을 캐쉬에서 삭제한다.
-		TItemCacheSet * pSet = GetItemCacheSet(pi->player_id);
-
-		if (pSet)
-		{
-			TItemCacheSet::iterator it = pSet->begin();
-
-			while (it != pSet->end())
+			player_delete::SStep Exec()
 			{
-				CItemCache * pkItemCache = *it++;
-				DeleteItemCache(pkItemCache->Get()->id);
+				auto pMsg = CDBManager::instance().DirectQuery(queryStr);
+				eLast = pMsg->eResult;
+				uiLastErrno = pMsg->uiSQLErrno;
+				return player_delete::SStep{ pMsg->eResult == ESQLResult::APPLIED, pMsg->Get()->uiAffectedRows };
 			}
 
-			pSet->clear();
-			delete pSet;
+			player_delete::SStep RemoveSlot()
+			{
+				snprintf(queryStr, sizeof(queryStr), "UPDATE player_index%s SET pid%u=0 WHERE id=%u AND pid%u=%u",
+						GetTablePostfix(), pi->account_index + 1, pi->account_id, pi->account_index + 1, pi->player_id);
+				return Exec();
+			}
 
-			m_map_pkItemCacheSetPtr.erase(pi->player_id);
-		}
+			player_delete::SStep Archive()
+			{
+				snprintf(queryStr, sizeof(queryStr), "REPLACE INTO player%s_deleted SELECT * FROM player%s WHERE id=%u",
+						GetTablePostfix(), GetTablePostfix(), pi->player_id);
+				const player_delete::SStep step = Exec();
+				eArchive = eLast;
+				uiArchiveErrno = uiLastErrno;
+				return step;
+			}
 
-		// Its unconfirmed quest writes are not written again (2b-2); results still in flight become stale
-		m_questWrites.DropPid(pi->player_id);
+			player_delete::SStep RestoreSlot()
+			{
+				snprintf(queryStr, sizeof(queryStr), "UPDATE player_index%s SET pid%u=%u WHERE id=%u AND pid%u=0",
+						GetTablePostfix(), pi->account_index + 1, pi->player_id, pi->account_id, pi->account_index + 1);
+				return Exec();
+			}
 
-		snprintf(queryStr, sizeof(queryStr), "UPDATE player_index%s SET pid%u=0 WHERE pid%u=%d", 
-				GetTablePostfix(), 
-				pi->account_index + 1, 
-				pi->account_index + 1, 
-				pi->player_id);
+			void LogDeleted()
+			{
+				sys_log(0, "PLAYER_DELETE SUCCESS %u", pi->player_id);
+			}
 
-		auto pMsg = CDBManager::instance().DirectQuery(queryStr);
+			void DropCaches()
+			{
+				// 플레이어 테이블을 캐쉬에서 삭제한다.
+				if (CPlayerTableCache * pkPlayerCache = mgr.GetPlayerCache(pi->player_id))
+				{
+					mgr.m_map_playerCache.erase(pi->player_id);
+					delete pkPlayerCache;
+				}
 
-		if (pMsg->Get()->uiAffectedRows == 0 || pMsg->Get()->uiAffectedRows == (uint32_t)-1)
-		{
-			sys_log(0, "PLAYER_DELETE FAIL WHEN UPDATE account table");
-			peer->EncodeHeader(DG::PLAYER_DELETE_FAILED, pi->dwHandle, 1);
-			peer->EncodeBYTE(pi->account_index);
-			return;
-		}
+				// 아이템들을 캐쉬에서 삭제한다.
+				if (TItemCacheSet * pSet = mgr.GetItemCacheSet(pi->player_id))
+				{
+					TItemCacheSet::iterator it = pSet->begin();
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM player%s WHERE id=%d", GetTablePostfix(), pi->player_id);
-		CDBManager::instance().DirectQuery(queryStr);
+					while (it != pSet->end())
+					{
+						CItemCache * pkItemCache = *it++;
+						mgr.DeleteItemCache(pkItemCache->Get()->id);
+					}
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM item%s WHERE owner_id=%d AND (window < %d or window = %d)", GetTablePostfix(), pi->player_id, SAFEBOX, DRAGON_SOUL_INVENTORY);
-		CDBManager::instance().DirectQuery(queryStr);
+					pSet->clear();
+					delete pSet;
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM quest%s WHERE dwPID=%d", GetTablePostfix(), pi->player_id);
-		CDBManager::instance().AsyncQuery(queryStr);
+					mgr.m_map_pkItemCacheSetPtr.erase(pi->player_id);
+				}
+			}
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM affect%s WHERE dwPID=%d", GetTablePostfix(), pi->player_id);
-		CDBManager::instance().AsyncQuery(queryStr);
+			void DropQuestWrites()
+			{
+				// Its unconfirmed quest writes are not written again (2b-2); results still in flight become stale
+				mgr.m_questWrites.DropPid(pi->player_id);
+			}
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM guild_member%s WHERE pid=%d", GetTablePostfix(), pi->player_id);
-		CDBManager::instance().AsyncQuery(queryStr);
+			player_delete::SStep DeletePlayerRow()
+			{
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM player%s WHERE id=%u", GetTablePostfix(), pi->player_id);
+				return Exec();
+			}
 
-		// MYSHOP_PRICE_LIST
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM myshop_pricelist%s WHERE owner_id=%d", GetTablePostfix(), pi->player_id);
-		CDBManager::instance().AsyncQuery(queryStr);
-		// END_OF_MYSHOP_PRICE_LIST
+			player_delete::SStep DeleteItemRows()
+			{
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM item%s WHERE owner_id=%u AND (window < %d or window = %d)",
+						GetTablePostfix(), pi->player_id, SAFEBOX, DRAGON_SOUL_INVENTORY);
+				return Exec();
+			}
 
-		snprintf(queryStr, sizeof(queryStr), "DELETE FROM messenger_list%s WHERE account='%s' OR companion='%s'", GetTablePostfix(), szName, szName);
-		CDBManager::instance().AsyncQuery(queryStr);
+			void QueueOwnedRowDeletes()
+			{
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM quest%s WHERE dwPID=%u", GetTablePostfix(), pi->player_id);
+				CDBManager::instance().AsyncQuery(queryStr);
 
-		// A-17: the deleted character is no longer one of the account's slots
-		if (CLoginData * pLoginData = GetLoginDataByLogin(pi->login))
-			player_load_guard::ClearSlot(pLoginData->GetAccountRef().players, PLAYER_PER_ACCOUNT, pi->account_index, pi->player_id);
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM affect%s WHERE dwPID=%u", GetTablePostfix(), pi->player_id);
+				CDBManager::instance().AsyncQuery(queryStr);
 
-		peer->EncodeHeader(DG::PLAYER_DELETE_SUCCESS, pi->dwHandle, 1);
-		peer->EncodeBYTE(pi->account_index);
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM guild_member%s WHERE pid=%u", GetTablePostfix(), pi->player_id);
+				CDBManager::instance().AsyncQuery(queryStr);
+
+				// MYSHOP_PRICE_LIST
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM myshop_pricelist%s WHERE owner_id=%u", GetTablePostfix(), pi->player_id);
+				CDBManager::instance().AsyncQuery(queryStr);
+				// END_OF_MYSHOP_PRICE_LIST
+
+				snprintf(queryStr, sizeof(queryStr), "DELETE FROM messenger_list%s WHERE account='%s' OR companion='%s'", GetTablePostfix(), szName, szName);
+				CDBManager::instance().AsyncQuery(queryStr);
+			}
+
+			void ClearSlot()
+			{
+				// A-17: the deleted character is no longer one of the account's slots
+				if (CLoginData * pLoginData = mgr.GetLoginDataByLogin(pi->login))
+					player_load_guard::ClearSlot(pLoginData->GetAccountRef().players, PLAYER_PER_ACCOUNT, pi->account_index, pi->player_id);
+			}
+
+			void Report(player_delete::EReport eReport, const player_delete::SStep & step)
+			{
+				static const char * c_apszWhat[] =
+				{
+					"was not removed from its slot; nothing was deleted",
+					"was not archived; its slot was put back, nothing was deleted (archive result)",
+					"was removed from its slot, not archived, and its slot could not be put back; its rows and caches are kept (put back result)",
+					"was deleted, but its player row was not",
+					"was deleted, but its item rows were not",
+				};
+
+				// The archive failure that led to putting the slot back is the statement to report there
+				const bool bArchive = eReport == player_delete::REPORT_ARCHIVE_FAILED_RESTORED;
+				sys_err("PLAYER_DELETE: pid %u (account %u slot %u) %s (%s, errno %u, rows %u)", pi->player_id, pi->account_id,
+						pi->account_index + 1, c_apszWhat[eReport], SQLResultName(bArchive ? eArchive : eLast),
+						bArchive ? uiArchiveErrno : uiLastErrno, step.uiAffectedRows);
+			}
+
+			void Reply(bool bDeleted)
+			{
+				peer->EncodeHeader(bDeleted ? DG::PLAYER_DELETE_SUCCESS : DG::PLAYER_DELETE_FAILED, pi->dwHandle, 1);
+				peer->EncodeBYTE(pi->account_index);
+			}
+		};
+
+		SDeleteOps ops{ *this, peer, pi, szName };
+		player_delete::Run(ops);
 	}
 	else
 	{

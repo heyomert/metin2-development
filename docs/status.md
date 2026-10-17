@@ -1,36 +1,37 @@
 # Durum
 
-Kapsadığı commit: `main` `cb26b1734` (PR #37 merge) + bu docs commit'i, 2026-10-16. **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline cb26b1734..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: `main` `6011274a0` + PR #38 dalı `fix/d21-player-delete-commit-point` (kod `3b1b96145` + bu docs commit'i, 2026-10-18). **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline 6011274a0..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
-- **PR #37 MERGED** (`cb26b1734`): **2b-2 quest kalıcılığı tamam.** RB-24 BEFORE kaybı kanıtladı (kurulu `71423a5d6e6b`); AFTER
-  exact `710f6d99c17a` PASS (relog son durumu yükledi, tekrar deneme ~421 sn aralıkla APPLIED, telemetri 0). Başarı yolunda yeni
-  SQL/bekleme yok. **A-47 bitmedi:** depo/mall item, affect, sahipsiz silme açık; A-44, D-8 de açık.
-- **PR #36 MERGED** (`55ee9a8aa`): 2b-1 tamam (player/item önbelleği yazım onayı, RB-23 PASS). 2b bütünüyle bitmedi.
+- **PR #38 (draft): A-17 d21 karakter silme.** RB-25 BEFORE: başarısız slot UPDATE'inde item 1→0, kirli konum geri sarıldı,
+  `player_deleted` artığı sonraki silmeyi 1062 ile engelledi. AFTER exact `3b1b96145` PASS: aynı 1644'te hiçbir şey değişmedi,
+  13+ dk gecikmeli DELETE yok, normal silme başarılı. Atomik değil (D-8); A-47/A-24/A-25/A-46/D-5 açık. Ready/merge onay bekliyor.
+- **PR #37/#36 MERGED:** 2b-2 quest (RB-24) ve 2b-1 (RB-23) tamam; A-47'nin kalanı, A-44, D-8 açık.
 - **MERGED (A-17):** PR #35 d16 (RB-22), #34 g6 (RB-21), #33 d27 SHRINK (A-43 açık), #32/#31 karakter yükleme (A-42 açık).
 - **A-41 açık, ölçülmüş yüksek öncelik:** 10000 paketlik tek bağlantı burst'ü ≈100 ms tur / 14 geç pulse; production öncesi.
 - **Kazanan ödemesi uçtan uca kanıtlanmadı → bahis sistemi production-ready değil** (A-27, release blocker).
 - **`main`'de, production kurulumu yok:** A-17 (PR #27, #28, #31, #32, #33, #34, #35), A-29 (PR #30), d25, 2a, 2b-1 (PR #36), 2b-2 quest (PR #37), depo A-23/A-19, T-1/T-2, bahis quest'i (PR #29).
 
 ## Sıradaki (her adım ayrı etki analizi + onay; sıra 2026-10-13'te onaylandı)
-1. (2b-1 ve 2b-2 quest bitti) → 2. **A-17 kalanları: triage** (sıradaki), sonra
-yazma sonucu (d28, d21, d2) ve açılış okuma hatası (g3, g16, d9, d23, d24, d33) → 3. şema yönetimi + ilk migration → A-28 → A-46
+1. (2b-1, 2b-2 quest bitti) → 2. **A-17 kalanları** (triage 2026-10-17): d21 PR #38, sonra yazma sonucu d2 ve açılış/okuma
+(d28 açılış SELECT'i, yazma değil; d23, g16, d33, d24, d9; g3 bugünkü veriyle etkisiz) → 3. şema yönetimi + ilk migration → A-28 → A-46
 (d16-b) → 4. InnoDB + yük testi → D-8. A-27 denetimi 2b-1'den sonra, transaction gerektiren düzeltmeleri 4'ten sonra.
 A-48 (yoğun hata modu performansı) 4'teki gerçek yük testinde ölçülür.
 Bağımsız, production öncesi: **A-41/A-40** abuse ve telemetri, **A-35** + A-45 dil dosyaları, A-43 açıkları.
 Açık: A-47, A-48, A-43, A-44 (Unverified), A-45, A-46, A-42, A-28, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
 
 ## Senden bekleyen kararlar
-- 2b-3 (depo/mall item, A-47'nin kalanı) önceliği: otomatik sırada değil, ayrı karar
+- PR #38 ready + merge; d21 geçici build/test materyali temizliği; 2b-3 (depo/mall item) önceliği: otomatik sırada değil
+- Açılış okuma ailesi (d28, d23, g16, d33, d24, d9) için politika: zorunlu tablo okunamazsa süreç açılsın mı, açılmasın mı
 - A-46 ürün kararı (eski arkadaş satırları silinsin mi taşınsın mı; A-28'e kadar); A-18 ölçümü; test VM `/root`'taki listelenmemiş eski dosyalar ve `d16-wip.tar.gz`
 - `heart_idle` fazladan pulse; binlog + PITR; uzun ad taşması; freetype; DPI; A-1 hile politikası; F-1; G-3, G-4
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: game/db **`710f6d99c17a`** (server kodu `main` `cb26b1734` ile aynı, sonrası yalnız docs; önceki çift
-`.prev.20261016T195635Z.4441` = `71423a5d6e6b`), quest `main` sürümü. Çökme dökümü açık (`dumpdev=AUTO`); 2026-10-16 sıfırlanmasının
-nedeni bilinmiyor. RB-23/RB-24 fixture'ları silindi (kanıt `/root/acceptance/rb23/`, `rb24/`); `pr2c` boş. Geçici, silinmedi:
-`/root/d16-wip.tar.gz`, `/root/g6probe/`, d27 LF materyali. Temiz worktree `../metin2-development-a43` `main`'de (detached).
+Test VM: game/db **`3b1b961457b2`** (PR #38 dalı, `main`'de değil; önceki çift `.prev.20261017T203858Z.11517` = `710f6d99c17a`),
+quest `main` sürümü. Çökme dökümü açık (`dumpdev=AUTO`); 2026-10-16 sıfırlanmasının nedeni bilinmiyor. RB-23/24/25 fixture'ları
+silindi (kanıt `/root/acceptance/rb2[345]/`); `pr2c` boş, imparatorluk 3. Geçici, silinmedi: d21 build/test (`/var/tmp/d21*`),
+`/root/d16-wip.tar.gz`, `/root/g6probe/`, d27 LF materyali. Worktree `../metin2-development-a43` dalı `fix/d21-player-delete-commit-point`.
 Windows'tan önce `ssh bsd shutdown -p now`. Production'a kadar tutulan: `/root/acceptance/*`, `/root/a17-quest-prev`,
 `/root/pr2-acceptance-20261010`, `/root/outage-d29.sh`, `share/bin/.prev.*`, bütün yedekler.

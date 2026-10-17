@@ -132,7 +132,7 @@ bir cümle ("neyi kontrol ettim") yeter; **Orta**'da ilgili maddeler; **Yüksek*
 
 ## 7. Regresyon ailesi seçimi
 
-Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-24). Her PR'da hepsi koşulmaz: değişikliğin
+Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-25). Her PR'da hepsi koşulmaz: değişikliğin
 dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile seçilmezse PR'da `Etkilenmiyor — <neden>` yazılır.
 
 | Değişiklik türü (örnek) | Etkilenebilecek garanti | Zorunlu senaryolar |
@@ -140,7 +140,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | Ticaret, offline shop / pazar, NPC mağazası, depo | item sahipliği, yang korunumu, çift/kayıp item, tekrar giriş kalıcılığı, kesintide davranış | RB-04, RB-05, RB-06, RB-12 (+ RB-07 DB'ye yeni yazma ekliyorsa) |
 | Uzaktan NPC / yeni item veya yang işlemi | sunucu tarafı doğrulama, sahiplik, kayıt | RB-04 ya da RB-05 (hangisi aynı yolu kullanıyorsa), RB-06, RB-09/RB-10 |
 | Teleport / warp, dungeon / instance | çekirdek-harita geçişi, yeniden bağlanma, tekrar giriş, yeniden başlatma, durum kalıcılığı | RB-01, RB-06, RB-11, RB-13 |
-| Karakter / hesap | sahiplik, `player_index`, oluşturma/yükleme, yükleme sonuçlarının karaktere bağlanması | RB-01, RB-02, RB-03, RB-06, RB-11, RB-19 |
+| Karakter / hesap | sahiplik, `player_index`, oluşturma/yükleme/silme, yükleme sonuçlarının karaktere bağlanması, başarısız silmede durumun korunması | RB-01, RB-02, RB-03, RB-06, RB-11, RB-19, RB-25 (silme) |
 | Karakter adı (isim değiştirme, ad kontrolü) | ad tutarlılığı (liste/oyun/DB), item ve bekleme süresinin yalnız başarıda tüketilmesi, zorunlu yeniden adlandırmada yalnız gerçek yazımda başarı | RB-01, RB-06, RB-15, RB-22 |
 | Lonca kurma / üyelik | ücretin yalnız gerçek loncada alınması, yetim `guild_member`/`guild_grade`/işaret yuvası yok, lider üyeliği | RB-01, RB-06, RB-10, RB-16, RB-18 |
 | Lonca liderliği devri / lonca yetkisi | devrin bir kez uygulanması, item'ın bir kez tüketilmesi, çekirdekler arası lider/derece tutarlılığı, lonca verisinin korunması | RB-01, RB-06, RB-16, RB-20 |

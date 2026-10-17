@@ -367,5 +367,37 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   (birleştirildi; DB `-596781658`), mektup yok; tekrar denemeler 23:09:10 (reddedildi) ve 23:16:11 (APPLIED), telemetri 0 → **PASS.**
   Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb24/`.
 
+### RB-25 Başarısız karakter silme: durum korunur, sonraki silme engellenmez (A-17 d21)
+- **Amaç:** `player_index` slot UPDATE'i (commit noktası) başarısız olursa client `DELETE_FAILED` görür ve karakterin item, quest
+  ve player durumu hiç değişmez; gecikmeli item DELETE olmaz; hata kalkınca normal silme başarılı olur
+  (`docs/worklog/2026-10-17-player-delete-commit-point.md`).
+- **Ön koşul:** izole fixture hesabı (Claude hesap açamıyor; `pr2c`, silme kodu yalnız kullanıcı tarafından client'a girilir, A-25);
+  client'tan açılmış, bir kez girilmiş, item'lı (başlangıç item'ı) **seviye 1** karakter. Servis durdurulur, consistent yedek, taban
+  ve fixture dışı parmak izleri. Enjeksiyon: yalnız fixture hesabının satırında fixture pid'inin slottan çıkarılmasını reddeden
+  `BEFORE UPDATE ON player_index` trigger'ı (`SIGNAL 45000`, 1644; `DELIMITER` içeren dosyadan), önce geçici MariaDB'de dry run
+  (başka hesabın silme biçimi, fixture'ın imparatorluk ve diğer slotları serbest), sonra fixture satırında doğrulama; servis
+  yeniden başlar (önbellekler trigger'dan sonra kurulur).
+- **Adımlar:** (a) gir, belirgin şekilde yürü, item'a dokunma, 2–3 dk içinde seçim ekranına dön; (b) karakteri sil (kodu kullanıcı
+  girer); (c) relog, envanter ve konuma bak, client'ı kapat; (d) en az item flush aralığı (300 sn) ve çıkış zaman aşımı (600 sn)
+  boyunca izle; (e) trigger'ı kaldır, normal silme; temizlik (`pr2c` imparatorluğu tabana, 3) ve normal giriş.
+- **Kanıt:** db syslog `PLAYER_DELETE TRY` / `SUCCESS` ve db `syserr` `PLAYER_DELETE: …`; SQL hata defteri `update.player_index`
+  1644; `sql_*.log` `destroy_item_ok/_err` (önbellek tombstone'ları), `save_player_ok`; DB'de item/quest/player parmak izleri, slot,
+  `player_deleted` satırları; `log.log` `LOGIN`/`LOGOUT` x/y (yalnız zaman ve konum); relog yolu (`[PLAYER_LOAD] ID` önbellek,
+  `Load from PlayerDB` DB). Game syslog'u okunmaz (silme kodu, A-25).
+- **PASS (AFTER):** (b) client `DELETE_FAILED`, tek 1644, `PLAYER_DELETE SUCCESS` yok, `destroy_item_ok=0` ve `_err=0`, item/quest/
+  player parmak izleri ve slot aynı, `player_deleted` artığı yok; (c) relog önbellekten, yürünen son konum, item görünür; (d) önbellek
+  normal flush ile son konumu yazar, gecikmeli item DELETE yok; (e) normal silme `SUCCESS`, slot 0, player/item satırları silinmiş,
+  tek arşiv satırı, hata defteri boş; fixture dışı parmak izleri aynı. BEFORE'da (b) item silinir ve `player_deleted` artığı kalır,
+  (c) eski konum, (e) 1062.
+- **Kanıtlamadığı:** arşiv hatası ve slot geri koyma, `DELETED_KEPT`, AMBIGUOUS, commit sonrası DELETE hataları (pencere 2) — yalnız
+  birim/model (`tools/player-delete/test-player-delete-flow.cpp`); commit sonrası çökme (D-8, karakter silme atomik değil); async
+  silmeler (A-47); A-24, A-46.
+- **İlk koşular (PR #38; tekrar ölçüt değil):** BEFORE 2026-10-17, kurulu `710f6d99c17a`, `RbDel25` (pid 38): 22:50:17 1644,
+  `PLAYER_DELETE SUCCESS 38` commit'ten önce, `destroy_item_ok=1`, item 1→0, `player_deleted` satırı; relog `ITEM_LOAD: count 0`,
+  ilk giriş noktası; trigger kalkınca normal silme 1062 → **kayıp kanıtlandı.** AFTER 2026-10-17/18, exact `3b1b961457b2`, `RbAft25`
+  (pid 39): 23:48:10 1644, "not removed from its slot; nothing was deleted", `destroy_item` 0/0, parmak izleri aynı, artık yok; relog
+  önbellekten yürünen konumda, item görüldü; 23:54:14 flush, 13 dk 22 sn gecikmeli DELETE yok; 00:04:32 normal silme `SUCCESS`, tek arşiv
+  satırı → **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb25/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

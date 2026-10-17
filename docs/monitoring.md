@@ -224,6 +224,13 @@ syslog'da `CACHE_HOLD: pid … logged in again, its kept caches are used` ve `�
 Sınır: db çöker ya da yeniden başlarsa tutulan yazılmamış quest değerleri kaybolur (D-8); game→db yolunda kaybolan kayıt görülmez
 (A-44); pid 0 event flag'leri izlenmez.
 
+**Karakter silme (A-17 d21, `docs/worklog/2026-10-17-player-delete-commit-point.md`):** db `syserr`'inde
+`PLAYER_DELETE: pid … (account … slot …) <durum> (<sonuç>, errno …, rows …)`. Durumlar: `was not removed from its slot; nothing
+was deleted` ve `was not archived; its slot was put back` → silme başarısız, karakter olduğu gibi; `was removed from its slot, not
+archived, and its slot could not be put back; its rows and caches are kept` → client silindi gördü ama satırlar duruyor (ad dolu,
+item/quest/affect/lonca/messenger satırları kalır): **elle temizlenmeli**; `was deleted, but its player row was not` / `item rows
+were not` → sahipsiz satır kaldı. Başarılı silmede syslog'da `PLAYER_DELETE SUCCESS <pid>` (commit ve arşivden sonra).
+
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki
 bütün sorgular sırayla bekliyor (`cq`, `oldest_ms`, `q_bytes`) — 2a'da bu bilerek böyle (sıra ve ReturnQuery bariyeri
