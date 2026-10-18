@@ -462,5 +462,35 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   18:38:27 `Total 7654921`, DB **7.654.321 → 7.654.621 → 7.654.921**, `No guild` 0 → **PASS.** Her koşuda temizlik (fark yalnız
   AUTO_INCREMENT), normal açılış ve admin girişi PASS. Kanıt `/root/acceptance/rb27/` (`dryrun/`, `before/`, `after/`, `d23-impl/`).
 
+### RB-28 Açılışta bahis okuması kesilirse rezervasyon iadesiz kapanmaz (A-17 d28)
+- **Amaç:** açılışta bir rezervasyonun bahis SELECT'i bir kez geçici hatayla kesilirse db bekleyip okumayı tekrarlar; zamanı geçmiş
+  rezervasyon tam iadeyle kapanır, ileri tarihli olan bahis listesiyle tutulur; açılış sonrası bahis normal kabul edilir
+  (`docs/worklog/2026-10-18-guild-war-bet-boot-d28.md`).
+- **Ön koşul:** fixture bahisçi `pr2b` SbB1 (Claude hesap açamıyor), deposu açılmaz (iadeler teslim edilmez). Servis durdurulur,
+  consistent yedek, taban ve fixture dışı parmak izleri, SbB1 satır dump'ları. Fixture: üyesiz test loncaları (`RbW28*`, master 0),
+  `type=1` battle rezervasyonları 3 saat ileride, SbB1'e yang ve gözlemci NPC'nin (11005, map 41) yanı. Enjeksiyon: `guild_war_bet`
+  `LOCK TABLES … WRITE` + yalnız hedef savaşın `SELECT login, guild, gold FROM guild_war_bet WHERE war_id=<id>` ifadesine tek
+  `KILL QUERY` (1317); hedef dışı bahis SELECT'i önce gelirse hiçbir şey öldürülmeden kilit bırakılır; game bu tabloya dokunmaz.
+  Önce geçici MariaDB'de dry run.
+- **Adımlar:** (a) kullanıcı R1, R2 (ve AFTER'da R3) için 10.000 bahis; (b) servis durur, R1/R2 zamanı geçmişe (RB-17 T6 gibi); (c)
+  probe kilidi alır, servis başlar, yalnız R1'in okuması öldürülür; (d) AFTER: R3'e tekrar bahis denemesi, R4'e yeni bahis; (e) probe'suz
+  yeniden açılış; temizlik ve admin girişi.
+- **Kanıt:** db `syserr` `AsyncSQL: failed … family=select.guild_war_bet … errno=1317` ve `WAR_BET_BOOT:` satırları; db syslog
+  `BootReserveWar : step …`, `WAR_REWARD: Draw. war_id …` ve iade INSERT'i, `GuildWarReserve::Bet: success`; DB
+  `guild_war_reservation` (`started`, `winner`), `guild_war_bet`, `item_award` (50026, `socket0`; async, log'dan birkaç sn sonra);
+  NPC mesajları; game syslog'da yalnız `ReserveWarAdd` sayısı.
+- **PASS (AFTER):** (c) `WAR_BET_BOOT … waiting` → `read after 2 attempts`, ana döngü sonra; R1 ve R2 `winner=0` ve **ikisine de iade**;
+  ileri tarihli rezervasyonlar `OK`; (d) R3'te "already bought a betting slip", R4 bahsi kabul; (e) beklemesiz yükleme, çift iade yok;
+  fixture dışı parmak izleri aynı. BEFORE'da (c) R1 iadesiz kapanır (`WAR_REWARD: Draw` yok), (e) R1 bir daha okunmaz.
+- **Kanıtlamadığı:** runtime'da `ReserveWar` ile açılan yeni rezervasyon (gerçek savaş ilanı gerekir; kodda okuma yok, eskiden 0
+  satır), bahis okumasının BOUNDED/FATAL sınıfları (birim testi), `End` ödemesi ve `Draw`'ın iki async yazımı arasındaki pencere (A-27/D-8),
+  d24, game çekirdekleri çalışırken uzun bekleme.
+- **İlk koşular (d28 PR; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `d74d5f055702`, R1=4/R2=5: 22:27/22:28 iki bahis (25.000 →
+  5.000); 22:29:07 war 4 okuması öldürüldü, `WAR_REWARD: Draw. war_id 5` + `item_award` 4, war 4 için iade yok; probe'suz yeniden açılışta
+  war 4 hiç okunmadı → **kayıp kanıtlandı.** AFTER exact `e9538824037a`, R1..R4=6..9: üç bahis (45.000 → 15.000); 23:15:43 war 6 okuması
+  1317, 23:15:44 `read after 2 attempts, 1 s`, war 6 ve 7 `Draw` + `item_award` 5 ve 6; R3 "already bought", 23:25:35 R4 bahsi kabul;
+  probe'suz yeniden açılış beklemesiz, çift iade yok → **PASS.** Her koşuda temizlik (fark yalnız AUTO_INCREMENT) ve admin girişi PASS.
+  Kanıt `/root/acceptance/rb28/` (`dryrun/`, `before/`, `after/`).
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
