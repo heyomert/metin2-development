@@ -426,7 +426,9 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   kanıtlandı.** AFTER exact `298bba8fb10f`: 12:53:10 1644, `not committed`, oturum 0; 12:54:07 oluşturma reddi, AUTO_INCREMENT aynı; relog
   yeni hesap davranışı; trigger 12:57:20'de kaldırıldı, 12:58:06 commit, `RbEmp26` (pid 41) `52311, 166664`, relog karakter listesi
   (Chunjo), 13:00:13 oyuna giriş → **PASS.** b2: 13:02:00 ve 13:04:32 seçim reddi (db'de satır yok), konum aynı, 13:02:54 karakter seçme
-  reddi, 13:04:45 oluşturma reddi → **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb26/`.
+  reddi, 13:04:45 oluşturma reddi → **PASS.** NOOP regresyonu (karaktersiz, imparatorluk 2, aynı seçim): db'ye istek gitmedi, 13:23:03
+  `RbNoop26` oluştu (`52352, 166418`), oyuna giriş ve relog normal, yeni hata yok → **PASS.** Her koşuda temizlik ve normal giriş PASS.
+  Kanıt `/root/acceptance/rb26/` (BEFORE, `after/`, `after-b2/`, `noop-regression/`).
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

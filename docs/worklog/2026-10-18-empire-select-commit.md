@@ -4,8 +4,8 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db, game)
 - **Durum:** Aktif
-- **PR / commit:** [heyomert/metin2-development#39](https://github.com/heyomert/metin2-development/pull/39) (draft; kod `298bba8fb`;
-  RB-26 BEFORE/AFTER ve b2 runtime **PASS**, 2026-10-18)
+- **PR / commit:** [heyomert/metin2-development#39](https://github.com/heyomert/metin2-development/pull/39) (merge `aa7f6f182`, 2026-10-18; kod `298bba8fb`;
+  RB-26 BEFORE/AFTER, b2 ve NOOP regresyonu runtime **PASS**, 2026-10-18)
 
 ## Problem / hedef
 Yeni bir hesap imparatorluk seçtiğinde `player_index.empire` UPDATE'i başarısız olursa oyuncu bunu görmüyordu: oturum seçilen
@@ -88,8 +88,12 @@ Regresyon ailesi (§7): RB-01, RB-02, RB-06, RB-21, RB-26
   imparatorluk UPDATE'i ulaşmadı, karakter konumu değişmedi, yeni karakter oluşturulamadı; normal client'la `CharacterSelect`
   denendi, game imparatorluk 0 yüzünden yüklemeyi reddetti (client yükleme ekranında kaldı). Kanıt `/root/acceptance/rb26/after/`,
   `after-b2/`.
-- **Runtime / model ayrımı:** game karakter kapısı, `CharacterCreate` kesinleşmemiş kapısı ve `CharacterSelect` imparatorluk 0 kapısı
-  runtime'da test edildi. db slot filtresi (`pid1..pid4=0`) yalnız birim/model (game önce reddettiği için runtime'da tetiklenmedi).
+- **NOOP regresyonu** (exact `298bba8fb10f`, merge öncesi; `pr2c` karaktersiz, imparatorluk geçici 2): mevcut değerle aynı seçim
+  (Chunjo) db'ye gitmedi (`EmpireSelect` UPDATE ve cevap satırı yok); `RbNoop26` normal oluştu, Chunjo başlangıcında (`52352, 166418`),
+  oyuna girdi; relog'da Chunjo karakter listesi ve normal giriş; yeni SQL hatası ya da `sys_err` yok. Kanıt
+  `/root/acceptance/rb26/noop-regression/`.
+- **Runtime / model ayrımı:** ana 1644 hata yolu, game karakter kapısı (karakter + imparatorluk 0'da yeniden seçim), `CharacterCreate`
+  kesinleşmemiş kapısı, `CharacterSelect` imparatorluk 0 kapısı ve aynı değer (NOOP) runtime'da test edildi. db slot filtresi (`pid1..pid4=0`) yalnız birim/model (game önce reddettiği için runtime'da tetiklenmedi).
   AMBIGUOUS, UÇUŞTA, geç/eski cevaplar ve değiştirilmiş client yalnız birim/model.
 
 ## Kapsam dışı ve sınır
