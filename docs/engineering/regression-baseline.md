@@ -399,5 +399,34 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   önbellekten yürünen konumda, item görüldü; 23:54:14 flush, 13 dk 22 sn gecikmeli DELETE yok; 00:04:32 normal silme `SUCCESS`, tek arşiv
   satırı → **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb25/`.
 
+### RB-26 İmparatorluk seçimi yazılamazsa oturum ve DB ayrışmaz (A-17 d2)
+- **Amaç:** `player_index.empire` UPDATE'i başarısız olursa game ve client yeni imparatorluğa geçmez, karakter oluşturulamaz, relog
+  tutarlıdır; hata kalkınca seçim, oluşturma ve relog normal çalışır. Karakterli imparatorluk 0 hesap (b2) yeniden seçemez, oluşturamaz,
+  karakter seçemez (`docs/worklog/2026-10-18-empire-select-commit.md`).
+- **Ön koşul:** izole fixture hesabı (Claude hesap açamıyor; `pr2c`, slotları boş, imparatorluk tabanı 3). Servis durdurulur, consistent
+  yedek, taban ve fixture dışı parmak izleri; `pr2c` imparatorluğu geçici olarak 0 (yeni hesap gibi). Enjeksiyon: yalnız hesap 5'in
+  gerçek imparatorluk değişimini reddeden `BEFORE UPDATE ON player_index` trigger'ı (`SIGNAL 45000`, 1644; `DELIMITER` içeren
+  dosyadan), önce geçici MariaDB'de dry run (aynı hesabın slot UPDATE'leri ve başka hesaplar serbest), sonra fixture satırında doğrulama.
+- **Adımlar:** (a) gir, boş slot → oluştur → imparatorluk seçimi (Chunjo); (b) `RbEmp26`'yı oluşturmayı dene; (c) client'ı kapat, relog;
+  (d) trigger'ı kaldır, Chunjo seç, oluştur, oyuna gir; (e) relog, karakter listesi, oyuna giriş. **b2:** karakter varken yalnız `pr2c`
+  imparatorluğu 0; normal client'la gir, zorunlu pencereden seç, yeni karakter dene, mevcut karakteri seçip başlat. Temizlik
+  (imparatorluk 3) ve normal giriş.
+- **Kanıt:** db syslog `EmpireSelect: UPDATE …` ve db `syserr` `EMPIRE_SELECT: …`; SQL hata defteri `update.player_index` 1644; game
+  `syserr` `EmpireSelect: … answer …`, `EmpireSelectFailed`, `PlayerCreate: … refused`, `player_select: … has no empire`; DB'de
+  imparatorluk, slotlar, karakter satırı ve konumu, player AUTO_INCREMENT; `log.log` LOGIN x/y (yalnız zaman ve konum).
+- **PASS (AFTER):** (a) tek 1644, DB 0, game `answer 0 not committed`, karakter konumuna dokunan db ifadesi yok; (b) oluşturma
+  reddedilir, player/slot/item/quest/affect yok; (c) karaktersiz hesap yeni hesap davranışı (boş liste, oluşturmada seçim); (d)–(e) seçim
+  commit, karakter seçilen imparatorluğun başlangıcında, relog'da karakter listesi, oyuna giriş, DB/game/client aynı; b2'de seçim reddi
+  (db'ye UPDATE ulaşmaz), konum aynı, oluşturma reddi, karakter seçme reddi; fixture dışı parmak izleri aynı. BEFORE'da (a) game ve
+  client başarı sayar, (b) karakter oluşur, (c) karakterli hesapta zorunlu seçim.
+- **Kanıtlamadığı:** db slot filtresi (game önce reddediyor), AMBIGUOUS, UÇUŞTA, geç/eski cevaplar, değiştirilmiş client — yalnız
+  birim/model (`tools/empire-select/test-empire-select.cpp`); `change_empire` atlaması BEFORE'da runtime'da denenmedi.
+- **İlk koşular (PR #39; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `3b1b961457b2`: 12:05:01 `empire=2` → 1644, DB 0, game
+  `EmpireSelect` (başarı), `RbEmp26` (pid 40) Chunjo başlangıcında `52006, 166470`; relog'da zorunlu imparatorluk penceresi → **ayrışma
+  kanıtlandı.** AFTER exact `298bba8fb10f`: 12:53:10 1644, `not committed`, oturum 0; 12:54:07 oluşturma reddi, AUTO_INCREMENT aynı; relog
+  yeni hesap davranışı; trigger 12:57:20'de kaldırıldı, 12:58:06 commit, `RbEmp26` (pid 41) `52311, 166664`, relog karakter listesi
+  (Chunjo), 13:00:13 oyuna giriş → **PASS.** b2: 13:02:00 ve 13:04:32 seçim reddi (db'de satır yok), konum aynı, 13:02:54 karakter seçme
+  reddi, 13:04:45 oluşturma reddi → **PASS.** Her koşuda temizlik ve normal giriş PASS. Kanıt `/root/acceptance/rb26/`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

@@ -132,7 +132,7 @@ bir cümle ("neyi kontrol ettim") yeter; **Orta**'da ilgili maddeler; **Yüksek*
 
 ## 7. Regresyon ailesi seçimi
 
-Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-25). Her PR'da hepsi koşulmaz: değişikliğin
+Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-26). Her PR'da hepsi koşulmaz: değişikliğin
 dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile seçilmezse PR'da `Etkilenmiyor — <neden>` yazılır.
 
 | Değişiklik türü (örnek) | Etkilenebilecek garanti | Zorunlu senaryolar |
@@ -144,7 +144,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | Karakter adı (isim değiştirme, ad kontrolü) | ad tutarlılığı (liste/oyun/DB), item ve bekleme süresinin yalnız başarıda tüketilmesi, zorunlu yeniden adlandırmada yalnız gerçek yazımda başarı | RB-01, RB-06, RB-15, RB-22 |
 | Lonca kurma / üyelik | ücretin yalnız gerçek loncada alınması, yetim `guild_member`/`guild_grade`/işaret yuvası yok, lider üyeliği | RB-01, RB-06, RB-10, RB-16, RB-18 |
 | Lonca liderliği devri / lonca yetkisi | devrin bir kez uygulanması, item'ın bir kez tüketilmesi, çekirdekler arası lider/derece tutarlılığı, lonca verisinin korunması | RB-01, RB-06, RB-16, RB-20 |
-| İmparatorluk değiştirme / hesap düzeyi durum | hesaptaki loncalı karakterin değişimi engellemesi, DB hatasında fail-closed, yang/item/bekleme süresinin yalnız başarıda alınması | RB-01, RB-06, RB-21 |
+| İmparatorluk seçimi/değiştirme / hesap düzeyi durum | hesaptaki loncalı karakterin değişimi engellemesi, DB hatasında fail-closed, yang/item/bekleme süresinin yalnız başarıda alınması, imparatorluğun yalnız DB commit'iyle oturuma geçmesi, karakterli hesapta yeniden seçim olmaması | RB-01, RB-06, RB-21, RB-26 (seçim) |
 | Lonca savaşı bahsi / quest metni (`translate*.lua`) | bahis ve iade yang korunumu, quest'in her dilde çökmeden çalışması | RB-06, RB-10, RB-17 + dil dosyası yer tutucu kontrolü |
 | Ekonomi / item (drop, craft, kullanım) | kayıt, çift/kayıp, kalıcılık | RB-06, RB-09, RB-10 (+ ticaret/depo yolu değiştiyse RB-04/RB-05) |
 | SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği, başarısız yazımda önbelleğin bırakılmaması | RB-03, RB-07…RB-14, RB-23, RB-24 (quest yazımı) + `tools/sql-reliability` (S1–S12, sqlprobe), `tools/db-cache` |
