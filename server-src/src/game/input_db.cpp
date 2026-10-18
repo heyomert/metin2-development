@@ -1268,8 +1268,27 @@ void CInputDB::EmpireSelect(LPDESC d, const char * c_pData)
 	if (!d)
 		return;
 
+	// A-17 d2 (RB-26): the session takes the empire only on db's commit answer; otherwise it keeps its empire (sent back
+	// to the client, which set the new one before any answer) and cannot create a character (common/empire_select.h)
 	TAccountTable & rTable = d->GetAccountTable();
-	rTable.bEmpire = *(BYTE *) c_pData;
+	const BYTE bAnswer = *(BYTE *) c_pData;
+	const empire_select::EAnswer eAnswer = empire_select::OnAnswer(d->EmpireSelect(), rTable.bEmpire, bAnswer);
+
+	if (eAnswer != empire_select::ANSWER_COMMITTED)
+	{
+		sys_err("EmpireSelect: login %s answer %u %s; session empire stays %u", rTable.login, bAnswer,
+				eAnswer == empire_select::ANSWER_IGNORED ? "with no select in flight, ignored" : "not committed", rTable.bEmpire);
+
+		if (eAnswer == empire_select::ANSWER_NOT_COMMITTED)
+		{
+			TPacketGCEmpire pe;
+			pe.header = GC::EMPIRE;
+			pe.length = sizeof(pe);
+			pe.bEmpire = rTable.bEmpire;
+			d->Packet(&pe, sizeof(pe));
+		}
+		return;
+	}
 
 	TPacketGCEmpire pe;
 	pe.header = GC::EMPIRE;

@@ -5,6 +5,7 @@
 #include "input.h"
 #include "SecureCipher.h"
 #include "libthecore/ring_buffer.h"
+#include "common/empire_select.h"
 
 //#define MAX_INPUT_LEN			2048
 #define MAX_INPUT_LEN			65536
@@ -91,6 +92,7 @@ class DESC
 
 		void			BindAccountTable(TAccountTable * pTable);
 		TAccountTable &		GetAccountTable()	{ return m_accountTable; }
+		empire_select::SSelect &	EmpireSelect()	{ return m_empireSelect; }	// A-17 d2: the empire select of this login
 
 		void			BindCharacter(LPCHARACTER ch);
 		LPCHARACTER		GetCharacter()		{ return m_lpCharacter; }
@@ -178,6 +180,7 @@ class DESC
 		LPEVENT			m_pkPingEvent;
 		LPCHARACTER		m_lpCharacter;
 		TAccountTable		m_accountTable;
+		empire_select::SSelect	m_empireSelect;
 
 		struct sockaddr_in	m_SockAddr;
 

@@ -231,6 +231,13 @@ archived, and its slot could not be put back; its rows and caches are kept` → 
 item/quest/affect/lonca/messenger satırları kalır): **elle temizlenmeli**; `was deleted, but its player row was not` / `item rows
 were not` → sahipsiz satır kaldı. Başarılı silmede syslog'da `PLAYER_DELETE SUCCESS <pid>` (commit ve arşivden sonra).
 
+**İmparatorluk seçimi (A-17 d2, `docs/worklog/2026-10-18-empire-select-commit.md`):** db `syserr` `EMPIRE_SELECT: account … empire …
+not committed (<sonuç>, errno …, rows …)` → yazılmadı (karakterli hesap ya da aynı değer de 0 satır); `asked for empire …, not an
+empire` → geçersiz değer, sorgu yok. game `syserr`: `EmpireSelect: login … answer 0 not committed; session empire stays …` (oturum
+değişmedi), `EmpireSelectFailed: … refused (has character …, select state …)` (karakterli hesap ya da seçim uçuşta), `PlayerCreate:
+… not committed (select state …); refused` (kesinleşmemiş imparatorlukla oluşturma), `player_select: … has no empire (0); refused`
+(imparatorluksuz hesapta karakter seçimi; elle onarım gerekir). Başarıda db syslog `EmpireSelect: UPDATE player_index …`.
+
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki
 bütün sorgular sırayla bekliyor (`cq`, `oldest_ms`, `q_bytes`) — 2a'da bu bilerek böyle (sıra ve ReturnQuery bariyeri

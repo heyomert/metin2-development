@@ -2,6 +2,7 @@
 
 #include "common/building.h"
 #include "common/VnumHelper.h"
+#include "common/empire_select.h"
 #include "libgame/grid.h"
 
 #include "ClientManager.h"
@@ -1122,71 +1123,32 @@ void CClientManager::QUERY_SAFEBOX_SAVE(CPeer * pkPeer, TSafeboxTable * pTable)
 	CDBManager::instance().ReturnQuery(szQuery, QID_SAFEBOX_SAVE, pkPeer->GetHandle(), NULL);
 }
 
+// A-17 d2 (RB-26): the empire changes only for an account without characters and only when the UPDATE certainly changed
+// that row; game moves the session to the new empire only on that answer (common/empire_select.h)
 void CClientManager::QUERY_EMPIRE_SELECT(CPeer * pkPeer, DWORD dwHandle, TEmpireSelectPacket * p)
 {
 	char szQuery[QUERY_MAX_LEN];
+	BYTE bAnswer = empire_select::NOT_COMMITTED;
 
-	snprintf(szQuery, sizeof(szQuery), "UPDATE player_index%s SET empire=%u WHERE id=%u", GetTablePostfix(), p->bEmpire, p->dwAccountID);
-	CDBManager::instance().DirectQuery(szQuery);
-
-	sys_log(0, "EmpireSelect: %s", szQuery);
+	if (!empire_select::FormatUpdate(szQuery, sizeof(szQuery), GetTablePostfix(), p->dwAccountID, p->bEmpire))
 	{
-		snprintf(szQuery, sizeof(szQuery),
-				"SELECT pid1, pid2, pid3, pid4 FROM player_index%s WHERE id=%u", GetTablePostfix(), p->dwAccountID);
+		sys_err("EMPIRE_SELECT: account %u asked for empire %u, not an empire; nothing written", p->dwAccountID, p->bEmpire);
+	}
+	else
+	{
+		auto pMsg = CDBManager::instance().DirectQuery(szQuery);
+		sys_log(0, "EmpireSelect: %s", szQuery);
 
-		auto pmsg = CDBManager::instance().DirectQuery(szQuery);
+		const bool bCommitted = empire_select::Committed(pMsg->eResult == ESQLResult::APPLIED, pMsg->Get()->uiAffectedRows);
+		bAnswer = empire_select::DbAnswer(bCommitted, p->bEmpire);
 
-		SQLResult * pRes = pmsg->Get();
-
-		if (pRes->uiNumRows)
-		{
-			sys_log(0, "EMPIRE %lu", pRes->uiNumRows);
-
-			MYSQL_ROW row = mysql_fetch_row(pRes->pSQLResult);
-			DWORD pids[3];
-
-			UINT g_start_map[4] =
-			{
-				0,  // reserved
-				1,  // 신수국
-				21, // 천조국
-				41  // 진노국
-			};
-
-			// FIXME share with game
-			DWORD g_start_position[4][2]=
-			{
-				{      0,      0 },
-				{ 469300, 964200 }, // 신수국
-				{  55700, 157900 }, // 천조국
-				{ 969600, 278400 }  // 진노국
-			};
-
-			for (int i = 0; i < 3; ++i)
-			{
-				str_to_number(pids[i], row[i]);
-				sys_log(0, "EMPIRE PIDS[%d]", pids[i]);
-
-				if (pids[i])
-				{
-					sys_log(0, "EMPIRE move to pid[%d] to villiage of %u, map_index %d", 
-							pids[i], p->bEmpire, g_start_map[p->bEmpire]);
-
-					snprintf(szQuery, sizeof(szQuery), "UPDATE player%s SET map_index=%u,x=%u,y=%u WHERE id=%u", 
-							GetTablePostfix(),
-							g_start_map[p->bEmpire],
-							g_start_position[p->bEmpire][0],
-							g_start_position[p->bEmpire][1],
-							pids[i]);
-
-					auto pmsg2 = CDBManager::instance().DirectQuery(szQuery);
-				}
-			}
-		}
+		if (!bCommitted)
+			sys_err("EMPIRE_SELECT: account %u empire %u not committed (%s, errno %u, rows %u); an account with a character or the same empire changes no row",
+					p->dwAccountID, p->bEmpire, SQLResultName(pMsg->eResult), pMsg->uiSQLErrno, pMsg->Get()->uiAffectedRows);
 	}
 
 	pkPeer->EncodeHeader(DG::EMPIRE_SELECT, dwHandle, sizeof(BYTE));
-	pkPeer->EncodeBYTE(p->bEmpire);
+	pkPeer->EncodeBYTE(bAnswer);
 }
 
 void CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pData)

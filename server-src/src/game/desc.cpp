@@ -57,6 +57,7 @@ void DESC::Initialize()
 	m_pkPingEvent = NULL;
 	m_lpCharacter = NULL;
 	memset( &m_accountTable, 0, sizeof(m_accountTable) );
+	m_empireSelect = empire_select::SSelect();
 
 	memset( &m_SockAddr, 0, sizeof(m_SockAddr) );
 
@@ -421,6 +422,7 @@ void DESC::BindAccountTable(TAccountTable * pAccountTable)
 {
 	assert(pAccountTable != NULL);
 	thecore_memcpy(&m_accountTable, pAccountTable, sizeof(TAccountTable));
+	m_empireSelect = empire_select::SSelect();	// the empire just loaded is the database value
 	DESC_MANAGER::instance().ConnectAccount(m_accountTable.login, this);
 }
 

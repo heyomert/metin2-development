@@ -12,6 +12,7 @@
 #include "protocol.h"
 #include "pvp.h"
 #include "start_position.h"
+#include "common/empire_select.h"
 #include "messenger_manager.h"
 #include "guild_manager.h"
 #include "party.h"
@@ -204,6 +205,14 @@ void CInputLogin::CharacterSelect(LPDESC d, const char * data)
 	{
 		sys_err("name must be changed idx %d, login %s, name %s", 
 				pinfo->index, c_r.login, c_r.players[pinfo->index].szName);
+		return;
+	}
+
+	// A-17 d2: a character never enters with an empire the database does not hold (an account left with characters and
+	// empire 0 by an empire select that failed before this check)
+	if (!empire_select::MaySelectCharacter(c_r.bEmpire))
+	{
+		sys_err("player_select: account %u login %s has no empire (%u); refused", c_r.id, c_r.login, c_r.bEmpire);
 		return;
 	}
 
@@ -403,6 +412,16 @@ void CInputLogin::CharacterCreate(LPDESC d, const char * data)
 	if (pinfo->index < 0 || pinfo->index >= PLAYER_PER_ACCOUNT)
 	{
 		sys_err("index overflow %d, login: %s", pinfo->index, d->GetAccountTable().login);
+		d->Packet(&packFailure, sizeof(packFailure));
+		return;
+	}
+
+	// A-17 d2: only with an empire the database certainly holds: not while an empire select is unanswered, nor after one
+	// that was not committed (the session value is then not trusted until a commit or the next login)
+	if (!empire_select::MayCreateCharacter(d->EmpireSelect(), d->GetEmpire()))
+	{
+		sys_err("PlayerCreate: login %s empire %u not committed (select state %d); refused", d->GetAccountTable().login,
+				d->GetEmpire(), (int) d->EmpireSelect().eState);
 		d->Packet(&packFailure, sizeof(packFailure));
 		return;
 	}
@@ -760,28 +779,49 @@ void CInputLogin::Entergame(LPDESC d, const char * data)
 	}
 }
 
+// The session empire the client must show (its own value is set before any answer)
+static void SendSessionEmpire(LPDESC d)
+{
+	TPacketGCEmpire pe;
+	pe.header = GC::EMPIRE;
+	pe.length = sizeof(pe);
+	pe.bEmpire = d->GetEmpire();
+	d->Packet(&pe, sizeof(pe));
+}
+
+// A-17 d2 (RB-26): only 1..3, only for an account without characters (whatever its empire), one select at a time; the
+// session takes the new empire only on db's commit answer (CInputDB::EmpireSelect, common/empire_select.h)
 void CInputLogin::Empire(LPDESC d, const char * c_pData)
 {
 	const TPacketCGEmpire* p = reinterpret_cast<const TPacketCGEmpire*>(c_pData);
-
-	if (EMPIRE_MAX_NUM <= p->bEmpire)
-	{
-		d->SetPhase(PHASE_CLOSE);
-		return;
-	}
-
 	const TAccountTable& r = d->GetAccountTable();
 
-	if (r.bEmpire != 0)
+	bool bHasCharacter = false;
+	for (int i = 0; i < PLAYER_PER_ACCOUNT; ++i)
+		if (0 != r.players[i].dwID)
+			bHasCharacter = true;
+
+	const empire_select::EState ePrev = d->EmpireSelect().eState;
+
+	switch (empire_select::OnRequest(d->EmpireSelect(), r.bEmpire, p->bEmpire, bHasCharacter))
 	{
-		for (int i = 0; i < PLAYER_PER_ACCOUNT; ++i)
-		{
-			if (0 != r.players[i].dwID)
-			{
-				sys_err("EmpireSelectFailed %d", r.players[i].dwID);
-				return;
-			}
-		}
+		case empire_select::REQUEST_CLOSE:
+			sys_err("EmpireSelect: login %s sent empire %u; closing", r.login, p->bEmpire);
+			d->SetPhase(PHASE_CLOSE);
+			return;
+
+		case empire_select::REQUEST_REFUSE:
+			sys_err("EmpireSelectFailed: login %s empire %u refused (has character %d, select state %d)", r.login, p->bEmpire,
+					bHasCharacter ? 1 : 0, (int) ePrev);
+			SendSessionEmpire(d);
+			return;
+
+		case empire_select::REQUEST_NOOP:
+			SendSessionEmpire(d);
+			return;
+
+		case empire_select::REQUEST_SEND:
+			break;
 	}
 
 	TEmpireSelectPacket pd;
