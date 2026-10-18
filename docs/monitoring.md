@@ -238,6 +238,8 @@ değişmedi), `EmpireSelectFailed: … refused (has character …, select state 
 … not committed (select state …); refused` (kesinleşmemiş imparatorlukla oluşturma), `player_select: … has no empire (0); refused`
 (imparatorluksuz hesapta karakter seçimi; elle onarım gerekir). Başarıda db syslog `EmpireSelect: UPDATE player_index …`.
 
+**Lonca açılış okuması (A-17 d23, `docs/worklog/2026-10-18-guild-startup-read-d23.md`):** db açılışta lonca tablosunu okuyamazsa ana döngüye girmez (oyuncu giremez) ve `syserr`'e `GUILD_BOOT:` yazar: `guild table not read (result= policy= errno=); waiting for the database, the main loop does not start until it is read` (ilk hata), en fazla 300 sn'de bir `still waiting for the guild table: N attempts, S s (…)`, düzelince `guild table read after N attempts, S s of waiting`; `guild table cannot be read (…, attempt N); db does not start` (kalıcı: tablo/kolon/yetki/bağlantı ayarı) ya da `still not read after 3 client/protocol failures (…); db does not start` → db kapanır, kök neden düzeltilmeden yeniden başlatma işe yaramaz; `stop requested while waiting …` (bekleme sırasında SIGTERM). Normal açılışta yalnız syslog `GUILD_BOOT: N guild(s) loaded`. Bekleme sırasında game çekirdeklerinin davranışı ölçülmedi (Unverified).
+
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki
 bütün sorgular sırayla bekliyor (`cq`, `oldest_ms`, `q_bytes`) — 2a'da bu bilerek böyle (sıra ve ReturnQuery bariyeri

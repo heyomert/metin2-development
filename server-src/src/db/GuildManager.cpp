@@ -6,6 +6,7 @@
 #include "Config.h"
 #include "libsql/SQLRead.h"
 #include "common/guild_master_change.h"
+#include "StartupRead.h"
 #include <math.h>
 
 extern std::string g_stLocale;
@@ -157,14 +158,77 @@ void CGuildManager::ParseResult(SQLResult * pRes)
 	}
 }
 
-void CGuildManager::Initialize()
+// StartupRead.h has no MySQL headers; its error numbers must be the ones libsql reports
+static_assert(startup_read::ERRNO_SERVER_GONE == CR_SERVER_GONE_ERROR && startup_read::ERRNO_SERVER_LOST == CR_SERVER_LOST &&
+		startup_read::ERRNO_SERVER_SHUTDOWN == ER_SERVER_SHUTDOWN && startup_read::ERRNO_NET_READ_ERROR == ER_NET_READ_ERROR &&
+		startup_read::ERRNO_NET_READ_INTERRUPTED == ER_NET_READ_INTERRUPTED &&
+		startup_read::ERRNO_NET_ERROR_ON_WRITE == ER_NET_ERROR_ON_WRITE &&
+		startup_read::ERRNO_NET_WRITE_INTERRUPTED == ER_NET_WRITE_INTERRUPTED &&
+		startup_read::ERRNO_LOCK_WAIT_TIMEOUT == ER_LOCK_WAIT_TIMEOUT && startup_read::ERRNO_QUERY_INTERRUPTED == ER_QUERY_INTERRUPTED &&
+		startup_read::ERRNO_CONNECTION_KILLED == ER_CONNECTION_KILLED, "startup_read error numbers differ from the MySQL headers");
+
+// The guild map is authoritative for db: it is built only from an applied read, never from a failed one (A-17 d23,
+// db/StartupRead.h). Returns false when db must not start (not readable, or asked to stop while waiting).
+bool CGuildManager::Initialize()
 {
 	char szQuery[1024];
 	snprintf(szQuery, sizeof(szQuery), "SELECT id, name, ladder_point, win, draw, loss, gold, level FROM guild%s", GetTablePostfix());
-	auto pmsg = CDBManager::instance().DirectQuery(szQuery);
 
-	if (pmsg->Get()->uiNumRows)
-		ParseResult(pmsg->Get());
+	typedef std::unique_ptr<SQLMsg> TMsg;
+
+	const startup_read::EOutcome eOutcome = startup_read::Read(
+		[&szQuery]() { return CDBManager::instance().DirectQuery(szQuery); },
+		[](const TMsg& msg) {
+			return startup_read::Classify(msg->eResult, msg->ePolicy, msg->uiSQLErrno, msg->Get() && msg->Get()->pSQLResult);
+		},
+		[this](TMsg& msg) { ParseResult(msg->Get()); },
+		[]() { return thecore_is_shutdowned() != 0; },
+		// The wait is alive: tick like the main loop does, so the CPU-time checkpoint (libthecore signal.cpp) never
+		// takes a long wait for a hang
+		[]() { sleep(1); thecore_tick(); },
+		[](startup_read::EEvent eEvent, unsigned uiAttempts, unsigned uiWaited, const TMsg* pMsg)
+		{
+			const char* pszResult = pMsg ? SQLResultName((*pMsg)->eResult) : "-";
+			const char* pszPolicy = pMsg ? SQLPolicyName((*pMsg)->ePolicy) : "-";
+			const unsigned uiErrno = pMsg ? (*pMsg)->uiSQLErrno : 0;
+
+			switch (eEvent)
+			{
+				case startup_read::EVENT_WAITING:
+					sys_err("GUILD_BOOT: guild table not read (result=%s policy=%s errno=%u); waiting for the database, the main loop does not start until it is read",
+							pszResult, pszPolicy, uiErrno);
+					break;
+
+				case startup_read::EVENT_STILL_WAITING:
+					sys_err("GUILD_BOOT: still waiting for the guild table: %u attempts, %u s (result=%s policy=%s errno=%u)",
+							uiAttempts, uiWaited, pszResult, pszPolicy, uiErrno);
+					break;
+
+				case startup_read::EVENT_RECOVERED:
+					sys_err("GUILD_BOOT: guild table read after %u attempts, %u s of waiting", uiAttempts, uiWaited);
+					break;
+
+				case startup_read::EVENT_FATAL:
+					sys_err("GUILD_BOOT: guild table cannot be read (result=%s policy=%s errno=%u, attempt %u); db does not start",
+							pszResult, pszPolicy, uiErrno, uiAttempts);
+					break;
+
+				case startup_read::EVENT_GAVE_UP:
+					sys_err("GUILD_BOOT: guild table still not read after %u client/protocol failures (result=%s policy=%s errno=%u, attempt %u); db does not start",
+							startup_read::BOUNDED_ATTEMPTS, pszResult, pszPolicy, uiErrno, uiAttempts);
+					break;
+
+				case startup_read::EVENT_STOPPED:
+					sys_err("GUILD_BOOT: stop requested while waiting for the guild table (%u attempts, %u s); db does not start",
+							uiAttempts, uiWaited);
+					break;
+			}
+		});
+
+	if (eOutcome != startup_read::OUTCOME_LOADED)
+		return false;
+
+	sys_log(0, "GUILD_BOOT: %u guild(s) loaded", (unsigned) m_map_kGuild.size());
 
 	char str[128 + 1];
 
@@ -185,6 +249,7 @@ void CGuildManager::Initialize()
 		sys_log(0, "HANDICAP_POLY: %s", str);
 
 	QueryRanking();
+	return true;
 }
 
 void CGuildManager::Load(DWORD dwGuildID)

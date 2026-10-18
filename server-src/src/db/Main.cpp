@@ -88,7 +88,10 @@ int main()
 
 	DBMetrics.Initialize();
 
-	GuildManager.Initialize();
+	// Before the main loop: no peer is served until the guild map is read (A-17 d23)
+	if (!GuildManager.Initialize())
+		return 1;
+
 	MarriageManager.Initialize();
 	ItemIDRangeManager.Build();
 	
