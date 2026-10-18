@@ -132,9 +132,9 @@ typedef struct SGuildWarInfo
 class CGuildWarReserve
 {
     public:
-	CGuildWarReserve(const TGuildWarReserve& rTable);
+	CGuildWarReserve(const TGuildWarReserve& rTable);	// reads nothing: a new reservation has no bets
 
-	void Initialize();
+	bool LoadBets();	// at db start only (A-17 d28); false = bets not read, db must not start
 
 	TGuildWarReserve & GetDataRef()
 	{
@@ -205,7 +205,7 @@ class CGuildManager : public singleton<CGuildManager>
 	//
 	// Reserve War
 	//
-	void	BootReserveWar();
+	bool	BootReserveWar();
 	bool	ReserveWar(TPacketGuildWar * p);
 	void	ProcessReserveWar();
 	bool	Bet(DWORD dwID, const char * c_pszLogin, DWORD dwGold, DWORD dwGuild);

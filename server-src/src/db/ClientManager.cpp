@@ -136,7 +136,9 @@ bool CClientManager::Initialize()
 		return false;
 	}
 
-	CGuildManager::instance().BootReserveWar();
+	// Reservations are drawn or kept only with their bets read (A-17 d28); otherwise db does not start
+	if (!CGuildManager::instance().BootReserveWar())
+		return false;
 
 	if (!CConfig::instance().GetValue("BIND_PORT", &tmpValue))
 		tmpValue = 5300;

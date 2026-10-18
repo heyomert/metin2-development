@@ -7,6 +7,7 @@
 #include "libsql/SQLRead.h"
 #include "common/guild_master_change.h"
 #include "StartupRead.h"
+#include "GuildWarBoot.h"
 #include <math.h>
 
 extern std::string g_stLocale;
@@ -167,6 +168,68 @@ static_assert(startup_read::ERRNO_SERVER_GONE == CR_SERVER_GONE_ERROR && startup
 		startup_read::ERRNO_LOCK_WAIT_TIMEOUT == ER_LOCK_WAIT_TIMEOUT && startup_read::ERRNO_QUERY_INTERRUPTED == ER_QUERY_INTERRUPTED &&
 		startup_read::ERRNO_CONNECTION_KILLED == ER_CONNECTION_KILLED, "startup_read error numbers differ from the MySQL headers");
 
+namespace
+{
+	typedef std::unique_ptr<SQLMsg> TStartupMsg;
+
+	// One read-only SELECT at db start (db/StartupRead.h): accept(res) gets the applied result only. pszTag and pszWhat name
+	// it in syserr ("GUILD_BOOT", "guild table"). Returns false when db must not start (not readable, or asked to stop).
+	template <typename Accept>
+	bool StartupSelect(const char* pszQuery, const char* pszTag, const char* pszWhat, Accept accept)
+	{
+		const startup_read::EOutcome eOutcome = startup_read::Read(
+			[pszQuery]() { return CDBManager::instance().DirectQuery(pszQuery); },
+			[](const TStartupMsg& msg) {
+				return startup_read::Classify(msg->eResult, msg->ePolicy, msg->uiSQLErrno, msg->Get() && msg->Get()->pSQLResult);
+			},
+			[&accept](TStartupMsg& msg) { accept(msg->Get()); },
+			[]() { return thecore_is_shutdowned() != 0; },
+			// The wait is alive: tick like the main loop does, so the CPU-time checkpoint (libthecore signal.cpp) never
+			// takes a long wait for a hang
+			[]() { sleep(1); thecore_tick(); },
+			[pszTag, pszWhat](startup_read::EEvent eEvent, unsigned uiAttempts, unsigned uiWaited, const TStartupMsg* pMsg)
+			{
+				const char* pszResult = pMsg ? SQLResultName((*pMsg)->eResult) : "-";
+				const char* pszPolicy = pMsg ? SQLPolicyName((*pMsg)->ePolicy) : "-";
+				const unsigned uiErrno = pMsg ? (*pMsg)->uiSQLErrno : 0;
+
+				switch (eEvent)
+				{
+					case startup_read::EVENT_WAITING:
+						sys_err("%s: %s not read (result=%s policy=%s errno=%u); waiting for the database, the main loop does not start until it is read",
+								pszTag, pszWhat, pszResult, pszPolicy, uiErrno);
+						break;
+
+					case startup_read::EVENT_STILL_WAITING:
+						sys_err("%s: still waiting for the %s: %u attempts, %u s (result=%s policy=%s errno=%u)",
+								pszTag, pszWhat, uiAttempts, uiWaited, pszResult, pszPolicy, uiErrno);
+						break;
+
+					case startup_read::EVENT_RECOVERED:
+						sys_err("%s: %s read after %u attempts, %u s of waiting", pszTag, pszWhat, uiAttempts, uiWaited);
+						break;
+
+					case startup_read::EVENT_FATAL:
+						sys_err("%s: %s cannot be read (result=%s policy=%s errno=%u, attempt %u); db does not start",
+								pszTag, pszWhat, pszResult, pszPolicy, uiErrno, uiAttempts);
+						break;
+
+					case startup_read::EVENT_GAVE_UP:
+						sys_err("%s: %s still not read after %u client/protocol failures (result=%s policy=%s errno=%u, attempt %u); db does not start",
+								pszTag, pszWhat, startup_read::BOUNDED_ATTEMPTS, pszResult, pszPolicy, uiErrno, uiAttempts);
+						break;
+
+					case startup_read::EVENT_STOPPED:
+						sys_err("%s: stop requested while waiting for the %s (%u attempts, %u s); db does not start",
+								pszTag, pszWhat, uiAttempts, uiWaited);
+						break;
+				}
+			});
+
+		return eOutcome == startup_read::OUTCOME_LOADED;
+	}
+}
+
 // The guild map is authoritative for db: it is built only from an applied read, never from a failed one (A-17 d23,
 // db/StartupRead.h). Returns false when db must not start (not readable, or asked to stop while waiting).
 bool CGuildManager::Initialize()
@@ -174,58 +237,7 @@ bool CGuildManager::Initialize()
 	char szQuery[1024];
 	snprintf(szQuery, sizeof(szQuery), "SELECT id, name, ladder_point, win, draw, loss, gold, level FROM guild%s", GetTablePostfix());
 
-	typedef std::unique_ptr<SQLMsg> TMsg;
-
-	const startup_read::EOutcome eOutcome = startup_read::Read(
-		[&szQuery]() { return CDBManager::instance().DirectQuery(szQuery); },
-		[](const TMsg& msg) {
-			return startup_read::Classify(msg->eResult, msg->ePolicy, msg->uiSQLErrno, msg->Get() && msg->Get()->pSQLResult);
-		},
-		[this](TMsg& msg) { ParseResult(msg->Get()); },
-		[]() { return thecore_is_shutdowned() != 0; },
-		// The wait is alive: tick like the main loop does, so the CPU-time checkpoint (libthecore signal.cpp) never
-		// takes a long wait for a hang
-		[]() { sleep(1); thecore_tick(); },
-		[](startup_read::EEvent eEvent, unsigned uiAttempts, unsigned uiWaited, const TMsg* pMsg)
-		{
-			const char* pszResult = pMsg ? SQLResultName((*pMsg)->eResult) : "-";
-			const char* pszPolicy = pMsg ? SQLPolicyName((*pMsg)->ePolicy) : "-";
-			const unsigned uiErrno = pMsg ? (*pMsg)->uiSQLErrno : 0;
-
-			switch (eEvent)
-			{
-				case startup_read::EVENT_WAITING:
-					sys_err("GUILD_BOOT: guild table not read (result=%s policy=%s errno=%u); waiting for the database, the main loop does not start until it is read",
-							pszResult, pszPolicy, uiErrno);
-					break;
-
-				case startup_read::EVENT_STILL_WAITING:
-					sys_err("GUILD_BOOT: still waiting for the guild table: %u attempts, %u s (result=%s policy=%s errno=%u)",
-							uiAttempts, uiWaited, pszResult, pszPolicy, uiErrno);
-					break;
-
-				case startup_read::EVENT_RECOVERED:
-					sys_err("GUILD_BOOT: guild table read after %u attempts, %u s of waiting", uiAttempts, uiWaited);
-					break;
-
-				case startup_read::EVENT_FATAL:
-					sys_err("GUILD_BOOT: guild table cannot be read (result=%s policy=%s errno=%u, attempt %u); db does not start",
-							pszResult, pszPolicy, uiErrno, uiAttempts);
-					break;
-
-				case startup_read::EVENT_GAVE_UP:
-					sys_err("GUILD_BOOT: guild table still not read after %u client/protocol failures (result=%s policy=%s errno=%u, attempt %u); db does not start",
-							startup_read::BOUNDED_ATTEMPTS, pszResult, pszPolicy, uiErrno, uiAttempts);
-					break;
-
-				case startup_read::EVENT_STOPPED:
-					sys_err("GUILD_BOOT: stop requested while waiting for the guild table (%u attempts, %u s); db does not start",
-							uiAttempts, uiWaited);
-					break;
-			}
-		});
-
-	if (eOutcome != startup_read::OUTCOME_LOADED)
+	if (!StartupSelect(szQuery, "GUILD_BOOT", "guild table", [this](SQLResult* pRes) { ParseResult(pRes); }))
 		return false;
 
 	sys_log(0, "GUILD_BOOT: %u guild(s) loaded", (unsigned) m_map_kGuild.size());
@@ -958,7 +970,9 @@ const int c_aiScoreByRanking[GUILD_RANK_MAX_NUM+1] =
 	500		// 20위
 };
 
-void CGuildManager::BootReserveWar()
+// A reservation is drawn or kept only after its bets were read (A-17 d28, db/GuildWarBoot.h). Returns false when db must
+// not start: the bets of a reservation could not be read (that reservation and the ones after it stay as they are).
+bool CGuildManager::BootReserveWar()
 {
 	const char * c_apszQuery[2] = 
 	{
@@ -973,6 +987,7 @@ void CGuildManager::BootReserveWar()
 		if (pmsg->Get()->uiNumRows == 0)
 			continue;
 
+		std::vector<TGuildWarReserve> vecRows;
 		MYSQL_ROW row;
 
 		while ((row = mysql_fetch_row(pmsg->Get()->pSQLResult)))
@@ -995,15 +1010,34 @@ void CGuildManager::BootReserveWar()
 			str_to_number(t.lHandicap, row[col++]);
 			t.bStarted = 0;
 
-			CGuildWarReserve * pkReserve = new CGuildWarReserve(t);
+			vecRows.push_back(t);
+		}
 
-			char buf[512];
-			snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
-			// i == 0 이면 길드전 도중 DB가 튕긴 것이므로 무승부 처리한다.
-			// 또는, 5분 이하 남은 예약 길드전도 무승부 처리한다. (각자의 배팅액을 돌려준다)
-			//if (i == 0 || (int) t.dwTime - CClientManager::instance().GetCurrentTime() < 60 * 5)
-			if (i == 0 || (int) t.dwTime - CClientManager::instance().GetCurrentTime() < 0)
+		// i == 0 이면 길드전 도중 DB가 튕긴 것이므로 무승부 처리한다.
+		// 또는, 5분 이하 남은 예약 길드전도 무승부 처리한다. (각자의 배팅액을 돌려준다)
+		CGuildWarReserve * pkReserve = NULL;	// the reservation being booted, with its bets
+		char buf[512];
+
+		const bool bBooted = guild_war_boot::Boot(vecRows,
+			[&pkReserve](TGuildWarReserve & t)
 			{
+				pkReserve = new CGuildWarReserve(t);
+
+				if (pkReserve->LoadBets())
+					return true;
+
+				delete pkReserve;
+				pkReserve = NULL;
+				return false;
+			},
+			[i](const TGuildWarReserve & t)
+			{
+				return guild_war_boot::ActionFor(i == 0, (long long) ((int) t.dwTime - CClientManager::instance().GetCurrentTime()));
+			},
+			[&pkReserve, &buf, i](TGuildWarReserve & t)
+			{
+				snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
+
 				if (i == 0)
 					sys_log(0, "%s : DB was shutdowned while war is being.", buf);
 				else
@@ -1011,14 +1045,24 @@ void CGuildManager::BootReserveWar()
 
 				pkReserve->Draw();
 				delete pkReserve;
-			}
-			else
+				pkReserve = NULL;
+			},
+			[this, &pkReserve, &buf, i](TGuildWarReserve & t)
 			{
+				snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
 				sys_log(0, "%s : OK", buf);
 				m_map_kWarReserve.insert(std::make_pair(t.dwID, pkReserve));
-			}
+				pkReserve = NULL;
+			});
+
+		if (!bBooted)
+		{
+			sys_err("GuildWar: BootReserveWar: the bets of a reservation could not be read; db does not start");
+			return false;
 		}
 	}
+
+	return true;
 }
 
 // Both return false when the database did not answer: the guild power must then not be computed from made-up values
@@ -1315,27 +1359,27 @@ CGuildWarReserve::CGuildWarReserve(const TGuildWarReserve & rTable)
 {
 	thecore_memcpy(&m_data, &rTable, sizeof(TGuildWarReserve));
 	m_iLastNoticeMin = -1;
-
-	Initialize();
 }
 
-void CGuildWarReserve::Initialize()
+// The bets of a reservation read at db start (A-17 d28): an applied read only (0 rows = no bet), never a failed one taken
+// as "no bet". False = not read, db must not start. A reservation made at run time has no bets and does not call this.
+bool CGuildWarReserve::LoadBets()
 {
 	char szQuery[256];
 	snprintf(szQuery, sizeof(szQuery), "SELECT login, guild, gold FROM guild_war_bet WHERE war_id=%u", m_data.dwID);
 
-	auto msgbet = CDBManager::instance().DirectQuery(szQuery);
+	char szWhat[64];
+	snprintf(szWhat, sizeof(szWhat), "bets of war %u", m_data.dwID);
 
-	if (msgbet->Get()->uiNumRows)
+	return StartupSelect(szQuery, "WAR_BET_BOOT", szWhat, [this](SQLResult * pRes)
 	{
-		MYSQL_RES * res = msgbet->Get()->pSQLResult;
 		MYSQL_ROW row;
 
 		char szLogin[LOGIN_MAX_LEN+1];
 		DWORD dwGuild;
 		DWORD dwGold;
 
-		while ((row = mysql_fetch_row(res)))
+		while ((row = mysql_fetch_row(pRes->pSQLResult)))
 		{
 			dwGuild = dwGold = 0;
 			strlcpy(szLogin, row[0], sizeof(szLogin));
@@ -1344,7 +1388,7 @@ void CGuildWarReserve::Initialize()
 
 			mapBet.insert(std::make_pair(szLogin, std::make_pair(dwGuild, dwGold)));
 		}
-	}
+	});
 }
 
 void CGuildWarReserve::OnSetup(CPeer * peer)
