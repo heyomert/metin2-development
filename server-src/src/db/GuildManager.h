@@ -164,7 +164,7 @@ class CGuildManager : public singleton<CGuildManager>
 	CGuildManager();
 	virtual ~CGuildManager();
 
-	void	Initialize();
+	bool	Initialize();
 
 	void	Load(DWORD dwGuildID);
 
