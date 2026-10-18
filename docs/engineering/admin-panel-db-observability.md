@@ -23,7 +23,8 @@ Kaynak sütunu: bugün okunabilen makinece okunur kaynak; **yok** = yeni ölçü
 | game çekirdeği durumları | game sağlık satırı (`late_pulses`, `iter_gap_max_us`, `work_max_us`, `uptime_s`, oyuncu sayısı); dbstat `kind=proc` | |
 | Son DB/SQL hata zamanı ve sınıfı | `log/sql_failures_*.log` (bağlantı, aile, sonuç, politika; değer yok); `syserr` AsyncSQL satırları | defter `0600`; salt-okuma grubu Faz 3.1 |
 | `eResult` / `ePolicy` sayaçları | `sql_*.log` `res_*`, `pol_*` (Δ ve `_total`) | transient, ambiguous, permanent/query/config ayrı |
-| Retry / recovery | `retry`, `stuck_ms`; syserr "recovered"; db `GUILD_BOOT: … read after N attempts` (d23 sonrası) | |
+| Retry / recovery | `retry`, `stuck_ms`; syserr "recovered" | |
+| db açılışında zorunlu tablo okuması (d23) | db `syserr` `GUILD_BOOT:` satırları: bekliyor (`not read … waiting`), deneme sayısı ve süre (`still waiting … N attempts, S s`), okundu (`read after N attempts, S s`), fatal (`cannot be read`), vazgeçti (`still not read after 3 client/protocol failures`), durdu (`stop requested`); normal açılışta syslog `GUILD_BOOT: N guild(s) loaded` | gelecekteki yönetim servisinin okuyacağı teşhis sinyali; bugün yalnız log satırı (makinece okunur alan **yok**). Bekleyen db = oyuncu giremez |
 | Bekleyen yazma / kuyruk büyüklüğü | `q`, `cq`, `rq`, `q_bytes` | |
 | En eski bekleyen yazmanın yaşı | `oldest_ms` / `oldest_ms_max` | |
 | Sorgu gecikmesi / yavaş sorgu | `exec_max_us`, `direct_max_ms`; syserr `[SLOW-DB]` (db, `db/DBManager.cpp:125`) ve `[SLOW-GAME]` (game, `game/db.cpp:75`) | |
@@ -63,8 +64,16 @@ Etiketler: **Kanıtlı** (runtime RB / test), **Kod** (yalnız kod okuması), **
   sırasında olursa o yazma `ambiguous` olabilir.
 - **Operatör:** bekle; süreçleri yeniden başlatma (kuyruktaki yazmalar süreç belleğindedir). Kuyruk boşalınca
   `res_*`/defter artışı var mı bak.
-- d23 sonrası: db bu sırada **açılıyorsa** ana döngüye girmeden bekler, DB dönünce kendiliğinden devam eder
-  (`GUILD_BOOT:` satırları); bu sürede oyuncu giriş yapamaz.
+- **db bu sırada açılıyorsa (A-17 d23, `docs/worklog/2026-10-18-guild-startup-read-d23.md`):** lonca okuması başarısızsa db ana
+  döngüye girmez, bekler ve okumayı tekrarlar; bu sürede oyuncu giriş yapamaz. Kanıt seviyeleri ayrı:
+  - **VM runtime (RB-27 AFTER, Kanıtlı):** db'nin tam tablo lonca SELECT'i bir kez 1317 ile kesildi (`AMBIGUOUS` /
+    `AMBIGUOUS_NO_RETRY`); db ana döngüye geçmedi, 1 sn bekledi, ikinci denemede loncaları doğru yükledi, ardından ana döngü
+    başladı; lonca kasası doğru kaldı (7.654.321 → 7.654.621 → 7.654.921).
+  - **Yalnız entegrasyon testi (Kanıtlı, oyun dışı):** MariaDB'nin 20 sn tamamen kapalı kalıp geri gelmesinde açılış okuması
+    kendiliğinden toparlandı (2002, geçici MariaDB + gerçek libsql).
+  - **Unverified:** game çekirdekleri çalışırken uzun süreli açılış beklemesi (bağlantı, zaman aşımı); client zaman aşımı ve
+    yeniden bağlanma etkileri. Kalıcı hata (tablo/yetki/ayar) ve client/protokol hatasında db açılmaz (birim testi; VM'de denenmedi).
+  - **Panel:** `GUILD_BOOT:` bekliyor / deneme ve süre / okundu / fatal-vazgeçti sinyalleri (yukarıdaki tablo).
 
 ### S2 — db önbellek süreci düşüyor
 - **Oyuncu:** **Unverified.** Kod: game çekirdekleri çalışmaya devam eder ve db'ye yeniden bağlanmayı dener

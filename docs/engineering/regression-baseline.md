@@ -430,5 +430,37 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   `RbNoop26` oluştu (`52352, 166418`), oyuna giriş ve relog normal, yeni hata yok → **PASS.** Her koşuda temizlik ve normal giriş PASS.
   Kanıt `/root/acceptance/rb26/` (BEFORE, `after/`, `after-b2/`, `noop-regression/`).
 
+### RB-27 Açılışta lonca okuması kesilirse db yanlış lonca durumuyla açılmaz (A-17 d23)
+- **Amaç:** db'nin açılıştaki tam tablo lonca SELECT'i bir kez geçici hatayla kesilirse db ana döngüye girmeden bekler, okumayı
+  tekrarlar, loncaları gerçek değerleriyle yükler; lonca demircisi geliri kasaya eklenir, üye ekleme var olan loncayı sıfırlamaz
+  (`docs/worklog/2026-10-18-guild-startup-read-d23.md`).
+- **Ön koşul:** iki fixture karakter (Claude hesap/karakter açamıyor; `pr2b` SbB1 lider, `pr2c` RbG27M üye olmayan müşteri; RbG27M
+  kullanıcı tarafından client'ta açıldı, silinmez, A-25). Servis durdurulur, consistent yedek, taban ve fixture dışı parmak izleri,
+  iki karakterin satır dump'ları. Fixture: lonca F (kasa G = 7.654.321, lider SbB1, grade satırları lonca 2 kalıbında), boşluğu
+  doğrulanmış map 41 land 208 → F, object 2'nin yapısıyla yeni silah demircisi object'i (14013 / NPC 20044), M'ye 10.000 yang ve 3
+  Sword+0, iki karakter land 208 içinde. Enjeksiyon: `player.guild` `LOCK TABLES … WRITE` + processlist'te **yalnız** db'nin tam
+  tablo SELECT'ine (`SELECT id, name, ladder_point, win, draw, loss, gold, level FROM guild`) tek `KILL QUERY` (1317), kilit hemen
+  bırakılır; önce geçici MariaDB'de dry run (decoy game/db sorguları öldürülmez).
+- **Adımlar:** (a) probe kilidi alır, servis başlar; (b) iki client, demirci görünür, refine penceresi 3000 (lonca dalı; loncasız
+  demirci 600); (c) M bir Sword+0 refine eder; (d) SbB1 M'yi davet eder, M kabul eder, SbB1 çıkarır, M relog (5 dk yatırma beklemesi);
+  (e) ikinci refine; temizlik (fixture satırları, karakterler dump'tan) ve probe'suz normal açılış, admin girişi.
+- **Kanıt:** db `syserr` `AsyncSQL: failed … family=select.guild … errno=1317 result=ambiguous policy=ambiguous_no_retry` ve
+  `GUILD_BOOT:` satırları; db syslog `GuildWar: <ad> ladder …` (`ParseResult`), `GUILD_BOOT: N guild(s) loaded`, `Metin2DBCacheServer
+  Start` sırası, `GUILD: <id> Deposit 300 Total <n>`, `GuildAddMember`/`GuildRemoveMember`; game `Refine Success 3000`, `GUILD:
+  DEPOSIT`; `log.log` `GUILD_DEPOSIT`, `log.refinelog` `setType=GUILD`; DB `guild.gold`. Lonca kasası bu client düzeninde gösterilmez.
+- **PASS (AFTER):** (a) tek kill, `GUILD_BOOT … waiting`, sonra `read after 2 attempts`, F dahil `ParseResult`, ana döngü bundan
+  sonra; (c) `Total G+300`, DB G → G+300, `No guild` yok; (d) kasa değişmez; (e) `Total G+600`, DB → G+600; normal açılışta ilk
+  denemede yükleme, `GUILD_BOOT` beklemesi yok, syserr boş; fixture dışı parmak izleri aynı. BEFORE'da (a) db boş haritayla ana
+  döngüye girer, (c) `No guild by id`, kasa G kalır, (e) `Total 300`, DB G → 300.
+- **Kanıtlamadığı:** game çekirdekleri çalışırken uzun DB beklemesi, client zaman aşımı/yeniden bağlanma (Unverified); BOUNDED/FATAL
+  sınıfları (yalnız `tools/guild/test-startup-read.cpp` ve geçici MariaDB entegrasyonu; sunucunun 20 sn kapalı kalması da yalnız
+  orada); runtime `Load(guild_id)` hatası, `QueryRanking` hatası.
+- **İlk koşular (d23 PR; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `298bba8fb10f`, F=15: 17:23:50 kill (db bağlantısı 2244),
+  `ParseResult` 0, game F'yi yükledi; 17:31:00 refine, `No guild by id 15`, DB 7.654.321; 17:32:47/17:33:06 üye ekle/çıkar; 17:34:38
+  refine, `Total 300`, DB **7.654.321 → 300** → **kusur kanıtlandı.** AFTER exact `d74d5f055702`, F=16: 18:33:11 1317 ve `waiting`,
+  18:33:12 `read after 2 attempts, 1 s`, 3 lonca, 18:33:13 ana döngü; 18:35:16 `Total 7654621`; 18:36:59/18:37:05 üye ekle/çıkar;
+  18:38:27 `Total 7654921`, DB **7.654.321 → 7.654.621 → 7.654.921**, `No guild` 0 → **PASS.** Her koşuda temizlik (fark yalnız
+  AUTO_INCREMENT), normal açılış ve admin girişi PASS. Kanıt `/root/acceptance/rb27/` (`dryrun/`, `before/`, `after/`, `d23-impl/`).
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
