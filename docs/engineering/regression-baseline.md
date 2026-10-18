@@ -455,7 +455,7 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **Kanıtlamadığı:** game çekirdekleri çalışırken uzun DB beklemesi, client zaman aşımı/yeniden bağlanma (Unverified); BOUNDED/FATAL
   sınıfları (yalnız `tools/guild/test-startup-read.cpp` ve geçici MariaDB entegrasyonu; sunucunun 20 sn kapalı kalması da yalnız
   orada); runtime `Load(guild_id)` hatası, `QueryRanking` hatası.
-- **İlk koşular (d23 PR; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `298bba8fb10f`, F=15: 17:23:50 kill (db bağlantısı 2244),
+- **İlk koşular (PR #40; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `298bba8fb10f`, F=15: 17:23:50 kill (db bağlantısı 2244),
   `ParseResult` 0, game F'yi yükledi; 17:31:00 refine, `No guild by id 15`, DB 7.654.321; 17:32:47/17:33:06 üye ekle/çıkar; 17:34:38
   refine, `Total 300`, DB **7.654.321 → 300** → **kusur kanıtlandı.** AFTER exact `d74d5f055702`, F=16: 18:33:11 1317 ve `waiting`,
   18:33:12 `read after 2 attempts, 1 s`, 3 lonca, 18:33:13 ana döngü; 18:35:16 `Total 7654621`; 18:36:59/18:37:05 üye ekle/çıkar;

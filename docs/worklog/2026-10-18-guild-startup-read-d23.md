@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
 - **Durum:** Aktif
-- **PR / commit:** kod `d74d5f055702d2b3c9a9c657a43dd05dd9110c94` (runtime'da test edilen); PR: draft, `fix/d23-guild-startup-read`
+- **PR / commit:** [PR #40](https://github.com/heyomert/metin2-development/pull/40), merge `c5af6f48e6d0f8cbe3357bd9233ad29cdfc700d4`; kod `d74d5f055702d2b3c9a9c657a43dd05dd9110c94` (runtime'da test edilen, sonrası yalnız docs)
 
 ## Problem / hedef
 db açılışta loncaları tek bir `SELECT … FROM guild` ile belleğe alıyor (`CGuildManager::Initialize`). Bu okuma başarısız olursa db
