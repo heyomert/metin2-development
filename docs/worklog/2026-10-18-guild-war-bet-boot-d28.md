@@ -4,7 +4,7 @@
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
 - **Durum:** Aktif
-- **PR / commit:** kod `e9538824037acdaa667e3226a7ad97cfab439bb9` (runtime'da test edilen); PR: draft, `fix/d28-guild-war-bet-boot-read`
+- **PR / commit:** [PR #41](https://github.com/heyomert/metin2-development/pull/41), merge `c2d432f9e9cbd8a1f041380d6fa7062e0be78bfd`; kod `e9538824037acdaa667e3226a7ad97cfab439bb9` (runtime'da test edilen, sonrası yalnız docs)
 
 ## Problem / hedef
 db açılışta her lonca savaşı rezervasyonunun bahislerini tek bir SELECT ile okuyor (`CGuildWarReserve::Initialize`). Okuma başarısız
