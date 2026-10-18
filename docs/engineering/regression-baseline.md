@@ -485,7 +485,7 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **Kanıtlamadığı:** runtime'da `ReserveWar` ile açılan yeni rezervasyon (gerçek savaş ilanı gerekir; kodda okuma yok, eskiden 0
   satır), bahis okumasının BOUNDED/FATAL sınıfları (birim testi), `End` ödemesi ve `Draw`'ın iki async yazımı arasındaki pencere (A-27/D-8),
   d24, game çekirdekleri çalışırken uzun bekleme.
-- **İlk koşular (d28 PR; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `d74d5f055702`, R1=4/R2=5: 22:27/22:28 iki bahis (25.000 →
+- **İlk koşular (PR #41; tekrar ölçüt değil):** BEFORE 2026-10-18, kurulu `d74d5f055702`, R1=4/R2=5: 22:27/22:28 iki bahis (25.000 →
   5.000); 22:29:07 war 4 okuması öldürüldü, `WAR_REWARD: Draw. war_id 5` + `item_award` 4, war 4 için iade yok; probe'suz yeniden açılışta
   war 4 hiç okunmadı → **kayıp kanıtlandı.** AFTER exact `e9538824037a`, R1..R4=6..9: üç bahis (45.000 → 15.000); 23:15:43 war 6 okuması
   1317, 23:15:44 `read after 2 attempts, 1 s`, war 6 ve 7 `Draw` + `item_award` 5 ve 6; R3 "already bought", 23:25:35 R4 bahsi kabul;
