@@ -86,6 +86,14 @@ bu kodu içerdiğini doğrular.
 - [ ] Gerçek bir hesapla giriş testi: doğru şifre `SUCCESS`, yanlış şifre `WRONGPWD`.
 - [ ] Şifresi boş hesap yok: `SELECT COUNT(*) FROM account.account WHERE password=''` → `0` (B bunlara girişi zaten engelliyor).
 
+### ☐ V-1 — db kesintisi güvenliği (A-50, A-51, A-52)
+Durum: **açık, P0.** db kesintisinden sonra game→db akışı bozulup db'nin çöp işlediği RB-30'da kanıtlandı (`docs/worklog/2026-10-19-game-db-framing-rb30.md`).
+- [ ] A-50 düzeltmesi (çerçeve bütünlüğü + db tarafında çerçeve doğrulaması) production binary'sinde ve RB-30 AFTER PASS.
+- [ ] A-51 (item ID aralıklarının tekrar dağıtılmaması) çözüldü ya da işletim kuralı belgelendi.
+- [ ] A-52 (kesintide kaybolan yazımlar) için karar ve, gerekiyorsa, düzeltme.
+- [ ] O zamana kadar işletim kuralı: db düşerse **bütün servis birlikte** yeniden başlatılır; db tek başına başlatılmaz;
+  `docs/monitoring.md` → "Olay teşhisi" desync satırı izlenir.
+
 ## Yapılandırma temizliği (Faz 1.8)
 
 - [ ] `common.gmhost` içinde `*.*.*.*` yok; GM erişimi sadece gerekli IP'lerle sınırlı
