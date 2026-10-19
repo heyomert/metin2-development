@@ -18,9 +18,10 @@ class CLIENT_DESC : public DESC
 
 		void		SetRetryWhenClosed(bool);
 
-		void		DBPacketHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize);
+		// One db frame (header + body) in one call: written whole while connected, dropped whole (and counted) otherwise
+		// (A-50: a header written without its body framed every later byte of the next connection wrongly)
 		void		DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize);
-		void		Packet(const void * c_pvData, int iSize);
+		void		Packet(const void * c_pvData, int iSize);	// P2P connections only; refused on the db connection
 		bool		IsRetryWhenClosed();
 
 		void		Update(DWORD t);
@@ -31,12 +32,18 @@ class CLIENT_DESC : public DESC
 
 	private:
 		void InitializeBuffers();
+		void DBPacketHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize);
+		void DiscardBeforeDBSetup();
 
 	protected:
 		int			m_iPhaseWhenSucceed;
 		bool		m_bRetryWhenClosed;
 		time_t		m_LastTryToConnectTime;
 		time_t		m_tLastChannelStatusUpdateTime;
+
+		// db frames dropped while not connected since the last db setup (diagnostics only)
+		DWORD		m_dwDroppedDBFrames;
+		DWORD		m_dwDroppedDBBytes;
 
 		CInputDB 	m_inputDB;
 		CInputP2P 	m_inputP2P;

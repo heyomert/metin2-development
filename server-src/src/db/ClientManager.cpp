@@ -12,6 +12,7 @@
 #include "DBManager.h"
 #include "QID.h"
 #include "SafeboxActivation.h"
+#include "GDFrameRules.h"
 #include "GuildManager.h"
 #include "PrivManager.h"
 #include "MoneyLog.h"
@@ -2249,7 +2250,7 @@ void CPacketInfo::Reset()
 	m_map_info.clear();
 }
 
-void CClientManager::ProcessPackets(CPeer * peer)
+bool CClientManager::ProcessPackets(CPeer * peer)
 {
 	uint16_t	header;
 	DWORD		dwHandle;
@@ -2258,8 +2259,36 @@ void CClientManager::ProcessPackets(CPeer * peer)
 	int			i = 0;
 	int			iCount = 0;
 
-	while (peer->PeekPacket(i, header, dwHandle, dwLength, &data))
+	for (;;)
 	{
+		const CPeer::EFrame eFrame = peer->PeekFrame(i, header, dwHandle, dwLength, &data);
+
+		if (eFrame == CPeer::FRAME_NONE)
+			break;
+
+		// Checked before the body is waited for: a frame the game does not send is never processed (A-50)
+		gd_frame::Rule rule;
+		const bool bKnown = gd_frame::FindRule(header, rule);
+		gd_frame::EVerdict eVerdict = gd_frame::CheckHeader(bKnown ? &rule : nullptr, header == GD::BOOT, header == GD::SETUP,
+				peer->IsSetupDone(), dwLength);
+
+		if (eVerdict == gd_frame::VERDICT_OK && eFrame == CPeer::FRAME_READY && header == GD::SETUP)
+		{
+			const TPacketGDSetup * pSetup = (const TPacketGDSetup *) data;
+			eVerdict = gd_frame::CheckSetupBody(rule, dwLength, pSetup->bAuthServer != 0, pSetup->dwLoginCount);
+		}
+
+		if (eVerdict != gd_frame::VERDICT_OK)
+		{
+			sys_err("DB_FRAME: peer %u (%s) frame %d: header %u length %u rejected (%s, setup %s); closing the connection, nothing of the frame processed",
+					peer->GetHandle(), peer->GetHost(), iCount + 1, header, dwLength, gd_frame::VerdictName(eVerdict),
+					peer->IsSetupDone() ? "done" : "not yet");
+			return false;
+		}
+
+		if (eFrame == CPeer::FRAME_HEADER)
+			break;
+
 		// DISABLE_DB_HEADER_LOG
 		// sys_log(0, "header %d %p size %d", header, this, dwLength);
 		// END_OF_DISABLE_DB_HEADER_LOG
@@ -2620,9 +2649,13 @@ void CClientManager::ProcessPackets(CPeer * peer)
 				sys_err("Unknown header (header: %d handle: %d length: %d)", header, dwHandle, dwLength);
 				break;
 		}
+
+		if (header == GD::SETUP)
+			peer->SetSetupDone();
 	}
 
 	peer->RecvEnd(i);
+	return true;
 }
 
 void CClientManager::AddPeer(socket_t fd)
@@ -3051,7 +3084,8 @@ int CClientManager::Process()
 						if (g_log)
 							sys_log(0, "AUTH_PEER_READ: size %d", peer->GetRecvLength());
 
-					ProcessPackets(peer);
+					if (!ProcessPackets(peer))
+						RemovePeer(peer);
 				}
 				break;
 

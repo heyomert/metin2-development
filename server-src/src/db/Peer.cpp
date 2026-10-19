@@ -10,6 +10,7 @@ CPeer::CPeer()
 	m_dwUserCount = 0;
 	m_wListenPort = 0;
 	m_wP2PPort = 0;
+	m_bSetupDone = false;
 
 	memset(m_alMaps, 0, sizeof(m_alMaps));
 
@@ -67,12 +68,13 @@ void CPeer::SetUserCount(DWORD dwCount)
 	m_dwUserCount = dwCount;
 }
 
-bool CPeer::PeekPacket(int & iBytesProceed, uint16_t & wHeader, DWORD & dwHandle, DWORD & dwLength, const char ** data)
+// The header is returned as soon as it is in, so that its size is checked before db waits for (and buffers) its body
+CPeer::EFrame CPeer::PeekFrame(int & iBytesProceed, uint16_t & wHeader, DWORD & dwHandle, DWORD & dwLength, const char ** data)
 {
 	static constexpr int FRAME_SIZE = sizeof(HEADER); // 10: header(2) + handle(4) + size(4)
 
 	if (GetRecvLength() < iBytesProceed + FRAME_SIZE)
-		return false;
+		return FRAME_NONE;
 
 	const char * buf = (const char *) GetRecvBuffer();
 	buf += iBytesProceed;
@@ -87,16 +89,16 @@ bool CPeer::PeekPacket(int & iBytesProceed, uint16_t & wHeader, DWORD & dwHandle
 	buf		+= sizeof(DWORD);
 
 	//sys_log(0, "%d header %d handle %u length %u", GetRecvLength(), wHeader, dwHandle, dwLength);
-	if (iBytesProceed + dwLength + FRAME_SIZE > (DWORD) GetRecvLength())
+	if (static_cast<uint64_t>(iBytesProceed) + dwLength + FRAME_SIZE > static_cast<uint64_t>(GetRecvLength()))
 	{
 		sys_log(0, "PeekPacket: not enough buffer size: len %u, recv %d",
 				FRAME_SIZE+dwLength, GetRecvLength()-iBytesProceed);
-		return false;
+		return FRAME_HEADER;
 	}
 
 	*data = buf;
 	iBytesProceed += dwLength + FRAME_SIZE;
-	return true;
+	return FRAME_READY;
 }
 
 void CPeer::EncodeHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize)

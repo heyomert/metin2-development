@@ -203,7 +203,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	int		Process();
 
-        void            ProcessPackets(CPeer * peer);
+        bool            ProcessPackets(CPeer * peer);	// false: a frame failed its check, close the peer (A-50)
 
 	CLoginData *	GetLoginData(DWORD dwKey);
 	CLoginData *	GetLoginDataByLogin(const char * c_pszLogin);

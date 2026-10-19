@@ -35,6 +35,8 @@ CLIENT_DESC::CLIENT_DESC()
 	m_bRetryWhenClosed = false;
 	m_LastTryToConnectTime = 0;
 	m_tLastChannelStatusUpdateTime = 0;
+	m_dwDroppedDBFrames = 0;
+	m_dwDroppedDBBytes = 0;
 }
 
 CLIENT_DESC::~CLIENT_DESC()
@@ -127,6 +129,9 @@ void CLIENT_DESC::SetPhase(int iPhase)
 		case PHASE_DBCLIENT:
 			{
 				sys_log(1, "PHASE_DBCLIENT");
+
+				// A new db connection starts with BOOT/SETUP, never with bytes left from before it
+				DiscardBeforeDBSetup();
 
 				if (!g_bAuthServer)
 				{
@@ -239,19 +244,53 @@ void CLIENT_DESC::DBPacketHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize)
 void CLIENT_DESC::DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize)
 {
 	if (m_sock == INVALID_SOCKET) {
-		sys_log(0, "CLIENT_DESC [%s] trying DBPacket() while not connected",
-			GetKnownClientDescName(this));
+		sys_log(0, "CLIENT_DESC [%s] trying DBPacket() while not connected (header %u size %u dropped)",
+			GetKnownClientDescName(this), wHeader, dwSize);
+		++m_dwDroppedDBFrames;
+		m_dwDroppedDBBytes += dwSize;
+		return;
+	}
+
+	if (dwSize && !c_pvData) {
+		sys_err("CLIENT_DESC [%s] DBPacket header %u: %u body bytes without data; dropped",
+			GetKnownClientDescName(this), wHeader, dwSize);
 		return;
 	}
 	sys_log(1, "DB_PACKET: header %u handle %u size %u buffer_size %zu", wHeader, dwHandle, dwSize, m_outputBuffer.ReadableBytes());
 	DBPacketHeader(wHeader, dwHandle, dwSize);
 
-	if (c_pvData)
+	if (dwSize)
 		m_outputBuffer.Write(c_pvData, dwSize);
+}
+
+void CLIENT_DESC::DiscardBeforeDBSetup()
+{
+	const size_t stOutput = m_outputBuffer.ReadableBytes();
+	const size_t stInput = m_inputBuffer.ReadableBytes();
+
+	m_outputBuffer.Clear();
+	m_inputBuffer.Clear();
+
+	sys_log(0, "DB_LINK: [%s] connected; while not connected %u frame(s), %u body byte(s) were dropped; %zu output and %zu input byte(s) discarded before setup",
+		GetKnownClientDescName(this), m_dwDroppedDBFrames, m_dwDroppedDBBytes, stOutput, stInput);
+
+	if (stOutput || stInput)
+		sys_err("DB_LINK: [%s] %zu output and %zu input byte(s) were left from before the connection; discarded",
+			GetKnownClientDescName(this), stOutput, stInput);
+
+	m_dwDroppedDBFrames = 0;
+	m_dwDroppedDBBytes = 0;
 }
 
 void CLIENT_DESC::Packet(const void * c_pvData, int iSize)
 {
+	// A body without its db header would frame the db stream wrongly (A-50); db frames go through DBPacket
+	if (this == db_clientdesc) {
+		sys_err("CLIENT_DESC [%s] raw Packet() of %d byte(s) on the db connection; dropped",
+			GetKnownClientDescName(this), iSize);
+		return;
+	}
+
 	if (m_sock == INVALID_SOCKET) {
 		sys_log(0, "CLIENT_DESC [%s] trying Packet() while not connected",
 			GetKnownClientDescName(this));

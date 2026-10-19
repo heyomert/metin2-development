@@ -221,9 +221,8 @@ int CShopEx::Buy(LPCHARACTER ch, BYTE pos)
 	if (LC_IsBrazil())
 	{
 		ch->SaveReal();
-		db_clientdesc->DBPacketHeader(GD::FLUSH_CACHE, 0, sizeof(DWORD));
 		DWORD pid = ch->GetPlayerID();
-		db_clientdesc->Packet(&pid, sizeof(DWORD));
+		db_clientdesc->DBPacket(GD::FLUSH_CACHE, 0, &pid, sizeof(DWORD));
 	}
 	else
 	{

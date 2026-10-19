@@ -276,8 +276,7 @@ void CInputDB::PlayerCreateSuccess(LPDESC d, const char * data)
 			t.pos	= initialItems[job][i].pos;
 			t.vnum	= initialItems[job][i].dwVnum;
 
-			db_clientdesc->DBPacketHeader(GD::ITEM_SAVE, 0, sizeof(TPlayerItem));
-			db_clientdesc->Packet(&t, sizeof(TPlayerItem));
+			db_clientdesc->DBPacket(GD::ITEM_SAVE, 0, &t, sizeof(TPlayerItem));
 		}
 	}
 
