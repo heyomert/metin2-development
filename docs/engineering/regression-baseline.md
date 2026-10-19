@@ -24,6 +24,9 @@ doğru, kuyruk boşaldı, süreç düşmedi.
   `log/sql_failures_*.log`, db `syslog.log` (`[PLAYER_LOAD] … gold`), `log.log` tablosu (oyun olayları), `player`/`item`/
   `player_index` tabloları. Okuma: `tools/metrics/m2metrics.py` (`--sql`, `--failures`).
 - **Gizlilik:** raporlarda SQL metni, parola/özet, IP yazılmaz; DB kullanıcı yetkileri `IDENTIFIED BY` filtrelenerek okunur.
+- **Temizlik sonrası admin kontrolü veri değiştirmez:** yalnız giriş + çıkış; item kullanma, ticaret, hareket dışı eylem yok. Değişirse
+  (`log.log`, `loginlog2`, core `USE_ITEM`) kanıtıyla kaydedilir ve sonraki taban karşılaştırmasında açıklanır (RB-29 BEFORE: admin
+  "Critical Strike" kullandı, fixture dışı `item`/`affect`/`player` parmak izleri değişti; `docs/worklog/2026-10-19-guild-war-reservation-read-d24.md`).
 
 ## Senaryolar
 Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB kanıtı · PASS · Kanıtlamadığı.**
@@ -491,6 +494,40 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   1317, 23:15:44 `read after 2 attempts, 1 s`, war 6 ve 7 `Draw` + `item_award` 5 ve 6; R3 "already bought", 23:25:35 R4 bahsi kabul;
   probe'suz yeniden açılış beklemesiz, çift iade yok → **PASS.** Her koşuda temizlik (fark yalnız AUTO_INCREMENT) ve admin girişi PASS.
   Kanıt `/root/acceptance/rb28/` (`dryrun/`, `before/`, `after/`).
+
+### RB-29 Açılışta rezervasyon SELECT'i kesilirse rezervasyonlar eksik listeyle işlenmez (A-17 d24)
+- **Amaç:** iki rezervasyon SELECT'inden (devam eden `started=1 AND winner=-1`, bekleyen `started=0`) biri bir kez geçici hatayla
+  kesilirse db bekleyip tekrar okur; iki liste de okunmadan hiçbir rezervasyon kapatılmaz/tutulmaz; geciken iadeler aynı açılışta yazılır,
+  bekleyen rezervasyonlar game'e gider (`docs/worklog/2026-10-19-guild-war-reservation-read-d24.md`).
+- **Ön koşul:** RB-28 ile aynı fixture yöntemi (`pr2b` SbB1, `RbW29*` üyesiz loncalar, `type=1` rezervasyonlar 3 saat ileride, SbB1
+  gözlemci NPC yanında; servis durur, consistent yedek, taban, SbB1 dump'ları). Enjeksiyonlar (önce geçici MariaDB'de dry run):
+  1. SELECT → `guild_war_reservation` kilidi + yalnız 1. SELECT'e tek `KILL QUERY` (RB-28 probe'u). 2. SELECT → 1. SELECT çalıştıktan
+  sonra yalnız 2.'ye tek `KILL QUERY`: BEFORE'da arada bekleyen bahis okuması (`guild_war_bet` ikinci kilit) zaman verir; AFTER'da iki
+  SELECT art arda geldiği için kilit oturumu `UNLOCK` yerine yeniden `LOCK TABLES` ile bırakıp aynı ifadede tekrar ister (dry run 20/20).
+  d28 regresyonu: RB-28 probe'u hedef savaşın bahis okumasında.
+- **Adımlar:** (a) kullanıcı R1, R2, R3'e 10.000 bahis (BEFORE'da R4'e de); (b) R1 devam ediyor, R2 geçmişte, 2. SELECT kesilir; (c)
+  AFTER: NPC listesi, E–F'ye tekrar deneme, G–H'ye yeni bahis; (d) R4 devam ediyor, 1. SELECT kesilir; (e) AFTER: R3 geçmişte, R3'ün
+  bahis okuması kesilir; (f) probe'suz yeniden açılış; temizlik ve admin girişi (veri değiştirmeden).
+- **Kanıt:** db `syserr` `AsyncSQL: failed … family=select.guild_war_reservation … errno=1317` ve `WAR_RESERVE_BOOT:` satırları (zaman
+  damgası, ilk `WAR_REWARD: Draw` satırıyla karşılaştırılır); db syslog `BootReserveWar : step …`, `WAR_REWARD`; probe'un
+  `processlist-at-kill.txt`'i (öldürülen ifade); DB `guild_war_reservation`, `guild_war_bet`, `item_award` (adet ve toplam her açılıştan
+  sonra beklenenle); NPC listesi ve mesajları; game syslog'da `ReserveWarAdd` sayısı.
+- **PASS (AFTER):** (b) `WAR_RESERVE_BOOT: pending reservations … waiting` → `read after 2 attempts`; ilk Draw toparlanan okumadan sonra;
+  R1 ve R2 aynı açılışta Draw + iade kaydı; R3/R4 `OK`, `ReserveWarAdd` > 0; (c) iki savaş listede, "already bought", yeni bahis kabul;
+  (d) `reservations in progress … read after 2 attempts`, R4 aynı açılışta iade kaydı, önceki rezervasyonlar yeniden işlenmez; (e)
+  `WAR_BET_BOOT` toparlanması ve iade; (f) yeni Draw/iade yok; iade kaydı adedi = bahis adedi, toplamlar eşit, çift kayıt yok; fixture
+  dışı parmak izleri aynı. BEFORE'da (b) R2 Draw edilmez, R3/R4 game'e gitmez, NPC "There is no guild war…"; (d) R4 Draw edilmez.
+- **Kanıtlamadığı:** rezervasyon okumasının FATAL/BOUNDED/STOP sınıfları (birim testi D10–D13), oyuncunun iadeyi teslim alması (iade
+  **kaydı** doğrulanır; teslim RB-17), mükerrer rezervasyon (A-49), `Draw`'ın iki async yazımı arasındaki pencere (A-27/D-8), game
+  çekirdekleri çalışırken uzun bekleme.
+- **İlk koşular (tekrar ölçüt değil):** BEFORE 2026-10-19, kurulu `e9538824037a`, R1..R4=10..13: dört bahis (45.000 → 5.000); boot1
+  conn 4091 Q1 1317, R1 Draw + `item_award` 7, R2/R3/R4 için satır yok, `ReserveWarAdd` 0, NPC "There is no guild war…"; boot2 R2 Draw
+  + `item_award` 8, R3/R4 göründü; boot3 conn 4329 Q0 1317, R4 `1/-1` kaldı; boot4 R4 Draw + `item_award` 9 → **kusur kanıtlandı,
+  kalıcı kayıp yok.** AFTER exact `25015f9b02ac`, R1..R4=14..17: üç bahis (45.000 → 15.000); boot1 conn 4975 Q1 1317, 12:51:03.925
+  waiting, 04.927 read after 2 attempts, 04.928 ilk Draw, `item_award` 10/11, `ReserveWarAdd` 2; NPC E–F/G–H, "already bought", G–H
+  bahsi (→ 5.000); boot2 conn 5112 Q0 1317 → R4 Draw + `item_award` 12; boot3 war 16 bahis okuması → R3 Draw + `item_award` 13; boot4
+  temiz; bahis 40.000 = iade kaydı 40.000 → **PASS.** Her koşuda temizlik (fark yalnız AUTO_INCREMENT) ve admin girişi PASS. Kanıt
+  `/root/acceptance/rb29/` (`dryrun/`, `dryrun-after/`, `before/`, `after/`, `SUMMARY.txt`).
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
