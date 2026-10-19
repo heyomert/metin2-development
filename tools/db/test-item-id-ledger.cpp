@@ -130,7 +130,7 @@ int main()
 		check(Disjoint(led), "B5 ledger stays one main and one spare per identity");
 
 		// fill everything up to db's own range: blocks 200..209 are never given
-		for (uint16_t port = 20000; led.Size() < 2 * 200; ++port)
+		for (uint16_t port = 20000; port < 20200 && led.Size() < 2 * 200; ++port)	// bounded: a broken ledger must fail, not hang
 		{
 			L::Plan p = Boot(led, db, Core(port), port);
 			if (p.eResult != L::RESULT_OK)
@@ -251,6 +251,21 @@ int main()
 		Boot(led, db, Core(11012), 9);	// nothing changes for 11013
 		L::Plan used = Setup(led, db, Core(11012), 9, L::Range{ 70000001u, 80000000u, 70000100u }, L::Range{});
 		check(used.eResult == L::RESULT_CONFLICT, "A4 a block of another identity is refused even for a known core");
+	}
+
+	// --- a core still uses a block of its own that a row retired: active again, still nobody else's ---
+	{
+		L::Ledger led;
+		FakeDB db;
+		Boot(led, db, Core(11011), 1);
+		Spare(led, db, Core(11011), 1);	// 10M retired, 20M main, 30M spare
+		L::Plan back = Setup(led, db, Core(11011), 1, L::Range{ 10000001u, 20000000u, 10000500u }, L::Range{});
+		check(back.eResult == L::RESULT_OK && led.Find(10000001u)->eRole == L::ROLE_MAIN && led.Find(20000001u)->eRole == L::ROLE_USED,
+				"A5 its own retired block it still uses is active again (the core is not cut off)");
+		L::Plan other = Boot(led, db, Core(11012), 2);
+		check(other.main.dwMin != 10000001u && other.main.dwMin != 20000001u && other.spare.dwMin != 10000001u &&
+				other.spare.dwMin != 20000001u && other.main.dwMin != 30000001u && other.spare.dwMin != 30000001u,
+				"A6 none of the first core's blocks (active or retired) goes to another core");
 	}
 
 	// --- creation vs transfer ---

@@ -289,12 +289,6 @@ namespace item_id_ledger
 						std::to_string(b->owner.wPort);
 					return plan;
 				}
-				if (b && b->eRole == ROLE_USED)
-				{
-					plan.eResult = RESULT_CONFLICT;
-					plan.strDetail = "claimed block " + std::to_string(r->dwMin) + " is retired (USED)";
-					return plan;
-				}
 			}
 
 			std::vector<Block> mine = BlocksOf(owner);
@@ -319,7 +313,8 @@ namespace item_id_ledger
 				return plan;
 			}
 
-			// The process's claim is the truth for what it uses; rows follow it. A row spare it does not claim is kept to be
+			// The process's claim is the truth for what it uses; rows follow it (a block of this identity it still uses is active
+			// again even if a row retired it: nobody else can hold it, refusing would only cut the core off). A row spare it does not claim is kept to be
 			// sent when it claims no spare (its spare request reached db, the answer was lost); any other active row it
 			// does not claim is retired (e.g. the main it left while its spare request was lost)
 			uint32_t dwKeptSpare = 0;
