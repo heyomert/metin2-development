@@ -3652,8 +3652,7 @@ ACMD(do_flush)
 
 	DWORD pid = (DWORD) strtoul(arg1, NULL, 10);
 
-	db_clientdesc->DBPacketHeader(GD::FLUSH_CACHE, 0, sizeof(DWORD));
-	db_clientdesc->Packet(&pid, sizeof(DWORD));
+	db_clientdesc->DBPacket(GD::FLUSH_CACHE, 0, &pid, sizeof(DWORD));
 }
 
 ACMD(do_eclipse)

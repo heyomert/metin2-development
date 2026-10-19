@@ -29,8 +29,15 @@ class CPeer : public CPeerBase
 	CPeer();
 	virtual ~CPeer();
 
+	enum EFrame
+	{
+	    FRAME_NONE,		// the next header is not in yet
+	    FRAME_HEADER,	// header in, body not yet (its size can be checked already)
+	    FRAME_READY,	// header and body in
+	};
+
 	void	EncodeHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize);
-	bool 	PeekPacket(int & iBytesProceed, uint16_t & wHeader, DWORD & dwHandle, DWORD & dwLength, const char ** data);
+	EFrame	PeekFrame(int & iBytesProceed, uint16_t & wHeader, DWORD & dwHandle, DWORD & dwLength, const char ** data);
 	void	EncodeReturn(uint16_t wHeader, DWORD dwHandle);
 
 	void	ProcessInput();
@@ -60,6 +67,10 @@ class CPeer : public CPeerBase
 	bool	CheckItemIDRangeCollision(TItemIDRangeTable itemRange);
 	void	SendSpareItemIDRange();
 
+	// SETUP of this connection processed: until then only BOOT and SETUP are accepted (A-50, GDFrame.h)
+	bool	IsSetupDone() const	{ return m_bSetupDone; }
+	void	SetSetupDone()		{ m_bSetupDone = true; }
+
     private:
 	int	m_state;
 
@@ -74,6 +85,7 @@ class CPeer : public CPeerBase
 	TItemIDRangeTable m_itemSpareRange;
 
 	std::string m_stPublicIP;
+	bool	m_bSetupDone;
 };
 
 #endif

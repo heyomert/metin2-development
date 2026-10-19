@@ -579,8 +579,7 @@ namespace quest
 		if (i > 0)
 		{
 			sys_log(1, "QuestPC::Save %d", i);
-			db_clientdesc->DBPacketHeader(GD::QUEST_SAVE, 0, sizeof(TQuestTable) * i);
-			db_clientdesc->Packet(&s_table[0], sizeof(TQuestTable) * i);
+			db_clientdesc->DBPacket(GD::QUEST_SAVE, 0, &s_table[0], sizeof(TQuestTable) * i);
 		}
 
 		m_FlagSaveMap.clear();

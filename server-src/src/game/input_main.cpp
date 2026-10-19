@@ -2247,8 +2247,7 @@ void CInputMain::SafeboxCheckout(LPCHARACTER ch, const char * c_pData, bool bMal
 	}
 
 	DWORD dwID = pkItem->GetID();
-	db_clientdesc->DBPacketHeader(GD::ITEM_FLUSH, 0, sizeof(DWORD));
-	db_clientdesc->Packet(&dwID, sizeof(DWORD));
+	db_clientdesc->DBPacket(GD::ITEM_FLUSH, 0, &dwID, sizeof(DWORD));
 
 	char szHint[128];
 	snprintf(szHint, sizeof(szHint), "%s %u", pkItem->GetName(), pkItem->GetCount());

@@ -2714,8 +2714,7 @@ teleport_area:
 		if ("mileage" == strChargeType)
 			packet.eChargeType = ERequestCharge_Mileage;
 
-		db_clientdesc->DBPacketHeader(GD::REQUEST_CHARGE_CASH, 0, sizeof(TRequestChargeCash));
-		db_clientdesc->Packet(&packet, sizeof(packet));
+		db_clientdesc->DBPacket(GD::REQUEST_CHARGE_CASH, 0, &packet, sizeof(TRequestChargeCash));
 
 		lua_pushboolean(L, 1);
 		return 1;

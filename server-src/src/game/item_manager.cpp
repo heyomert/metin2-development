@@ -440,10 +440,9 @@ void ITEM_MANAGER::SaveSingleItem(LPITEM item)
 	{
 		DWORD dwID = item->GetID();
 		DWORD dwOwnerID = item->GetLastOwnerPID();
+		const DWORD adwDestroy[2] = { dwID, dwOwnerID };	// the same bytes as the two writes before
 
-		db_clientdesc->DBPacketHeader(GD::ITEM_DESTROY, 0, sizeof(DWORD) + sizeof(DWORD));
-		db_clientdesc->Packet(&dwID, sizeof(DWORD));
-		db_clientdesc->Packet(&dwOwnerID, sizeof(DWORD));
+		db_clientdesc->DBPacket(GD::ITEM_DESTROY, 0, adwDestroy, sizeof(adwDestroy));
 
 		sys_log(1, "ITEM_DELETE %s:%u", item->GetName(), dwID);
 		return;
@@ -462,8 +461,7 @@ void ITEM_MANAGER::SaveSingleItem(LPITEM item)
 	thecore_memcpy(t.alSockets, item->GetSockets(), sizeof(t.alSockets));
 	thecore_memcpy(t.aAttr, item->GetAttributes(), sizeof(t.aAttr));
 
-	db_clientdesc->DBPacketHeader(GD::ITEM_SAVE, 0, sizeof(TPlayerItem));
-	db_clientdesc->Packet(&t, sizeof(TPlayerItem));
+	db_clientdesc->DBPacket(GD::ITEM_SAVE, 0, &t, sizeof(TPlayerItem));
 }
 
 void ITEM_MANAGER::Update()
@@ -560,10 +558,9 @@ void ITEM_MANAGER::DestroyItem(LPITEM item, const char* file, size_t line)
 	if (!item->GetSkipSave() && dwID)
 	{
 		DWORD dwOwnerID = item->GetLastOwnerPID();
+		const DWORD adwDestroy[2] = { dwID, dwOwnerID };	// the same bytes as the two writes before
 
-		db_clientdesc->DBPacketHeader(GD::ITEM_DESTROY, 0, sizeof(DWORD) + sizeof(DWORD));
-		db_clientdesc->Packet(&dwID, sizeof(DWORD));
-		db_clientdesc->Packet(&dwOwnerID, sizeof(DWORD));
+		db_clientdesc->DBPacket(GD::ITEM_DESTROY, 0, adwDestroy, sizeof(adwDestroy));
 	}
 	else
 	{
