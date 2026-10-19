@@ -11,8 +11,26 @@
 #include "db.h"
 
 #include "party.h"
+#include "item_manager.h"
+
+#include <random>
+#include <unistd.h>
 
 extern LPFDWATCH	main_fdw;
+
+// Random per process: tells db a new process of this core (its item ID blocks continue above what is saved) from the same
+// process reconnecting (A-51, db/ItemIDLedger.h)
+static uint64_t GetBootNonce()
+{
+	static const uint64_t s_ullNonce = []()
+	{
+		std::random_device rd;
+		uint64_t v = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+		v ^= (static_cast<uint64_t>(time(0)) << 20) ^ static_cast<uint64_t>(getpid());
+		return v ? v : 1;
+	}();
+	return s_ullNonce;
+}
 
 LPCLIENT_DESC db_clientdesc = NULL;
 LPCLIENT_DESC g_pkAuthMasterDesc = NULL;
@@ -133,19 +151,17 @@ void CLIENT_DESC::SetPhase(int iPhase)
 				// A new db connection starts with BOOT/SETUP, never with bytes left from before it
 				DiscardBeforeDBSetup();
 
-				if (!g_bAuthServer)
+				// BOOT until its answer was processed (the item ID range is set there): a connection lost before the answer used
+				// to leave the core waiting forever, BOOT was sent only once. A repeated BOOT of the same process gets the same
+				// item ID blocks (A-51).
+				if (!g_bAuthServer && !ITEM_MANAGER::instance().HasItemIDRange())
 				{
-					static bool bSentBoot = false;
-
-					if (!bSentBoot)
-					{
-						bSentBoot = true;
-						TPacketGDBoot p;
-						p.dwItemIDRange[0] = 0;
-						p.dwItemIDRange[1] = 0;
-						memcpy(p.szIP, g_szPublicIP, 16);
-						DBPacket(GD::BOOT, 0, &p, sizeof(p));
-					}
+					TPacketGDBoot p;
+					memset(&p, 0, sizeof(p));
+					memcpy(p.szIP, g_szPublicIP, 16);
+					p.wListenPort = mother_port;
+					p.ullBootNonce = GetBootNonce();
+					DBPacket(GD::BOOT, 0, &p, sizeof(p));
 				}
 
 				TEMP_BUFFER buf;
@@ -162,6 +178,9 @@ void CLIENT_DESC::SetPhase(int iPhase)
 					p.wP2PPort	= p2p_port;
 					p.bAuthServer = false;
 					map_allow_copy(p.alMaps, 32);
+					// The item ID blocks this process holds (zero until the BOOT answer): checked against db's ledger (A-51)
+					p.ullBootNonce = GetBootNonce();
+					ITEM_MANAGER::instance().GetItemIDRanges(p.itemRange, p.itemSpareRange);
 
 					const DESC_MANAGER::DESC_SET & c_set = DESC_MANAGER::instance().GetClientSet();
 					DESC_MANAGER::DESC_SET::const_iterator it;
@@ -241,26 +260,27 @@ void CLIENT_DESC::DBPacketHeader(uint16_t wHeader, DWORD dwHandle, DWORD dwSize)
 	m_outputBuffer.Write(&dwSize, sizeof(dwSize));
 }
 
-void CLIENT_DESC::DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize)
+bool CLIENT_DESC::DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize)
 {
 	if (m_sock == INVALID_SOCKET) {
 		sys_log(0, "CLIENT_DESC [%s] trying DBPacket() while not connected (header %u size %u dropped)",
 			GetKnownClientDescName(this), wHeader, dwSize);
 		++m_dwDroppedDBFrames;
 		m_dwDroppedDBBytes += dwSize;
-		return;
+		return false;
 	}
 
 	if (dwSize && !c_pvData) {
 		sys_err("CLIENT_DESC [%s] DBPacket header %u: %u body bytes without data; dropped",
 			GetKnownClientDescName(this), wHeader, dwSize);
-		return;
+		return false;
 	}
 	sys_log(1, "DB_PACKET: header %u handle %u size %u buffer_size %zu", wHeader, dwHandle, dwSize, m_outputBuffer.ReadableBytes());
 	DBPacketHeader(wHeader, dwHandle, dwSize);
 
 	if (dwSize)
 		m_outputBuffer.Write(c_pvData, dwSize);
+	return true;
 }
 
 void CLIENT_DESC::DiscardBeforeDBSetup()

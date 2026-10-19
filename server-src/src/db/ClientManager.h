@@ -123,6 +123,8 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	TItemCacheSet *		GetItemCacheSet(DWORD dwID);
 
 	CItemCache *		GetItemCache(DWORD id);
+	// Highest item ID in [dwMin, dwMax] held by the item cache (0 = none): IDs not yet flushed to MySQL (A-51)
+	DWORD			GetHighestCachedItemID(DWORD dwMin, DWORD dwMax) const;
 	void			PutItemCache(TPlayerItem * pNew, bool bSkipQuery = false);
 	bool			DeleteItemCache(DWORD id);
 
@@ -236,7 +238,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 
 	void		SetGuildWarEndTime(DWORD guild_id1, DWORD guild_id2, time_t tEndTime);
 
-	void		QUERY_BOOT(CPeer * peer, TPacketGDBoot * p);
+	bool		QUERY_BOOT(CPeer * peer, TPacketGDBoot * p);	// false: refused, the connection is closed
 
 	void		QUERY_LOGIN(CPeer * peer, DWORD dwHandle, SLoginPacket* data);
 	void		QUERY_LOGOUT(CPeer * peer, DWORD dwHandle, const char *);
@@ -282,7 +284,10 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	void		QUERY_PLAYER_COUNT(CPeer * pkPeer, TPlayerCountPacket *);
 
 	void		QUERY_ITEM_SAVE(CPeer * pkPeer, const char * c_pData);
+	void		QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData);
 	void		QUERY_ITEM_DESTROY(CPeer * pkPeer, const char * c_pData);
+	// An ID whose ITEM_CREATE was refused: later saves and destroys of it from the same core are refused too (A-51)
+	bool		IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat);
 	void		QUERY_ITEM_FLUSH(CPeer * pkPeer, const char * c_pData);
 
 
@@ -303,7 +308,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	void		RESULT_SAFEBOX_ACTIVATE(CPeer * pkPeer, SQLMsg * msg);
 
 	void		QUERY_EMPIRE_SELECT(CPeer * pkPeer, DWORD dwHandle, TEmpireSelectPacket * p);
-	void		QUERY_SETUP(CPeer * pkPeer, DWORD dwHandle, const char * c_pData);
+	bool		QUERY_SETUP(CPeer * pkPeer, DWORD dwHandle, const char * c_pData);	// false: refused, the connection is closed
 
 	void		SendPartyOnSetup(CPeer * peer);
 
@@ -432,6 +437,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	TPlayerTableCacheMap			m_map_playerCache;  // 플레이어 id가 key
 
 	TItemCacheMap				m_map_itemCache;  // 아이템 id가 key
+	std::unordered_map<DWORD, std::string>	m_map_refusedItemID;	// ID -> "ip:port" of the core whose ITEM_CREATE was refused (A-51)
 	TItemCacheSetPtrMap			m_map_pkItemCacheSetPtr;  // 플레이어 id가 key, 이 플레이어가 어떤 아이템 캐쉬를 가지고 있나?
 
 	quest_write::Set			m_questWrites;	// quest flag writes not yet confirmed (2b-2)

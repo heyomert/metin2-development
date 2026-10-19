@@ -20,7 +20,7 @@ class CLIENT_DESC : public DESC
 
 		// One db frame (header + body) in one call: written whole while connected, dropped whole (and counted) otherwise
 		// (A-50: a header written without its body framed every later byte of the next connection wrongly)
-		void		DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize);
+		bool		DBPacket(uint16_t wHeader, DWORD dwHandle, const void * c_pvData, DWORD dwSize);	// false: not queued (not connected)
 		void		Packet(const void * c_pvData, int iSize);	// P2P connections only; refused on the db connection
 		bool		IsRetryWhenClosed();
 

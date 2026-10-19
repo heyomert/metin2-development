@@ -93,7 +93,10 @@ int main()
 		return 1;
 
 	MarriageManager.Initialize();
-	ItemIDRangeManager.Build();
+
+	// Before the main loop: no core gets item ID blocks until every block already given is known (A-51)
+	if (!ItemIDRangeManager.Load())
+		return 1;
 	
 	sys_log(0, "Metin2DBCacheServer Start\n");
 

@@ -341,9 +341,31 @@ void CClientManager::FinishCacheShutdown()
 		sys_log(0, "SHUTDOWN: every player and item cache write confirmed");
 }
 
-void CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
+bool CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
 {
 	const BYTE bPacketVersion = 6; // BOOT 패킷이 바뀔때마다 번호를 올리도록 한다.
+
+	// The core's item ID blocks are written to item_id_range before the boot data is sent; a core db cannot give blocks to
+	// gets no boot data and its connection is closed (it reconnects and sends BOOT again; A-51, ItemIDLedger.h)
+	item_id_ledger::Owner itemOwner;
+	TItemIDRangeTable itemRange = { 0, 0, 0 };
+	TItemIDRangeTable itemRangeSpare = { 0, 0, 0 };
+
+	if (!CItemIDRangeManager::MakeOwner(p->szIP, p->wListenPort, itemOwner))
+	{
+		sys_err("QUERY_BOOT: peer %u (%s) sent no valid identity (ip/listen port); closing the connection", peer->GetHandle(),
+				peer->GetHost());
+		return false;
+	}
+
+	if (!CItemIDRangeManager::instance().Boot(itemOwner, p->ullBootNonce, itemRange, itemRangeSpare))
+	{
+		sys_err("QUERY_BOOT: peer %u (%s) %s:%u got no item ID blocks; closing the connection", peer->GetHandle(), peer->GetHost(),
+				itemOwner.strIP.c_str(), (unsigned) itemOwner.wPort);
+		return false;
+	}
+
+	peer->SetItemOwner(itemOwner, p->ullBootNonce);
 
 	std::vector<tAdminInfo> vAdmin;
 	std::vector<std::string> vHost;
@@ -447,9 +469,6 @@ void CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
 	time_t now = time(0);
 	peer->Encode(&now, sizeof(time_t));
 
-	TItemIDRangeTable itemRange = CItemIDRangeManager::instance().GetRange();
-	TItemIDRangeTable itemRangeSpare = CItemIDRangeManager::instance().GetRange();
-
 	peer->EncodeWORD(sizeof(TItemIDRangeTable));
 	peer->EncodeWORD(1);
 	peer->Encode(&itemRange, sizeof(TItemIDRangeTable));
@@ -479,6 +498,7 @@ void CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
 	//END_ADMIN_MANAGER
 
 	peer->EncodeWORD(0xffff);
+	return true;
 }
 
 void CClientManager::SendPartyOnSetup(CPeer* pkPeer)
@@ -1154,7 +1174,7 @@ void CClientManager::QUERY_EMPIRE_SELECT(CPeer * pkPeer, DWORD dwHandle, TEmpire
 	pkPeer->EncodeBYTE(bAnswer);
 }
 
-void CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pData)
+bool CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pData)
 {
 	TPacketGDSetup * p = (TPacketGDSetup *) c_pData;
 	c_pData += sizeof(TPacketGDSetup);
@@ -1164,8 +1184,37 @@ void CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pD
 		sys_log(0, "AUTH_PEER ptr %p", peer);
 
 		m_pkAuthPeer = peer;
-		return;
+		return true;
 	}
+
+	// Item ID blocks (A-51): the identity must be the one of this connection's BOOT, if it sent one; the ranges the process
+	// holds are checked against item_id_range (after a db restart this is the only way db learns them). Refused before the
+	// peer is announced to the others.
+	item_id_ledger::Owner itemOwner;
+	if (!CItemIDRangeManager::MakeOwner(p->szPublicIP, p->wListenPort, itemOwner))
+	{
+		sys_err("QUERY_SETUP: peer %u (%s) sent no valid identity (ip/listen port); closing the connection", peer->GetHandle(),
+				peer->GetHost());
+		return false;
+	}
+
+	if (peer->GetItemOwner().IsSet() && (peer->GetItemOwner() != itemOwner || peer->GetBootNonce() != p->ullBootNonce))
+	{
+		sys_err("QUERY_SETUP: peer %u (%s) SETUP identity %s:%u nonce %llu differs from its BOOT (%s:%u nonce %llu); closing the connection",
+				peer->GetHandle(), peer->GetHost(), itemOwner.strIP.c_str(), (unsigned) itemOwner.wPort,
+				(unsigned long long) p->ullBootNonce, peer->GetItemOwner().strIP.c_str(), (unsigned) peer->GetItemOwner().wPort,
+				(unsigned long long) peer->GetBootNonce());
+		return false;
+	}
+
+	if (!CItemIDRangeManager::instance().Setup(peer, itemOwner, p->ullBootNonce, p->itemRange, p->itemSpareRange))
+	{
+		sys_err("QUERY_SETUP: peer %u (%s) %s:%u item ID blocks refused; closing the connection", peer->GetHandle(), peer->GetHost(),
+				itemOwner.strIP.c_str(), (unsigned) itemOwner.wPort);
+		return false;
+	}
+
+	peer->SetItemOwner(itemOwner, p->ullBootNonce);
 
 	peer->SetPublicIP(p->szPublicIP);
 	peer->SetChannel(p->bChannel);
@@ -1340,6 +1389,7 @@ void CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pD
 	CPrivManager::instance().SendPrivOnSetup(peer);
 	SendEventFlagsOnSetup(peer);
 	marriage::CManager::instance().OnSetup(peer);
+	return true;
 }
 
 void CClientManager::QUERY_ITEM_FLUSH(CPeer * pkPeer, const char * c_pData)
@@ -1552,6 +1602,59 @@ void CClientManager::OnCacheFlushResult(SQLMsg * msg, TCacheFlushTicket * pTicke
 		CDBMetrics::instance().NoteCacheStale();
 
 	delete pTicket;
+}
+
+DWORD CClientManager::GetHighestCachedItemID(DWORD dwMin, DWORD dwMax) const
+{
+	DWORD dwHighest = 0;
+	for (const auto & kv : m_map_itemCache)
+		if (kv.first >= dwMin && kv.first <= dwMax && kv.first > dwHighest)
+			dwHighest = kv.first;
+	return dwHighest;
+}
+
+// First save of an item the game made with a new ID (A-51): accepted only when the ID lies in a block of this core and db
+// holds no item with it yet. A refused ID keeps the existing item untouched, and later saves/destroys of it from this core
+// are refused too (they would move or delete the other item). Checked in memory only: no SQL on the item path (an ID above
+// a block's start is never in MySQL, the start is taken above MAX(id) when the block is given).
+void CClientManager::QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData)
+{
+	const TPlayerItem * p = (const TPlayerItem *) c_pData;
+	const item_id_ledger::Owner & owner = pkPeer->GetItemOwner();
+	const bool bHeld = GetItemCache(p->id) != NULL;
+	const item_id_ledger::Ledger::ECreate e = CItemIDRangeManager::instance().CheckCreate(owner, p->id, bHeld);
+
+	if (e == item_id_ledger::Ledger::CREATE_OK)
+	{
+		QUERY_ITEM_SAVE(pkPeer, c_pData);
+		return;
+	}
+
+	char szKey[32];
+	snprintf(szKey, sizeof(szKey), "%s:%u", owner.strIP.c_str(), (unsigned) owner.wPort);
+	m_map_refusedItemID[p->id] = szKey;
+
+	sys_err("ITEM_ID_CREATE_REFUSED: id %u vnum %u owner %u window %u from %s: %s; the item is not saved, db's item with this id (if any) is untouched",
+			p->id, p->vnum, p->owner, (unsigned) p->window, szKey,
+			e == item_id_ledger::Ledger::CREATE_DUPLICATE ? "db already holds an item with this id" : "id is not in a block of this core");
+}
+
+bool CClientManager::IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat)
+{
+	if (m_map_refusedItemID.empty())
+		return false;
+
+	auto it = m_map_refusedItemID.find(dwID);
+	if (it == m_map_refusedItemID.end())
+		return false;
+
+	char szKey[32];
+	snprintf(szKey, sizeof(szKey), "%s:%u", pkPeer->GetItemOwner().strIP.c_str(), (unsigned) pkPeer->GetItemOwner().wPort);
+	if (it->second != szKey)
+		return false;
+
+	sys_err("ITEM_ID_CREATE_REFUSED: %s of id %u from %s refused (its creation was refused)", c_pszWhat, dwID, szKey);
+	return true;
 }
 
 CItemCache * CClientManager::GetItemCache(DWORD id)
@@ -2308,7 +2411,8 @@ bool CClientManager::ProcessPackets(CPeer * peer)
 		switch (header)
 		{
 			case GD::BOOT:
-				QUERY_BOOT(peer, (TPacketGDBoot *) data);
+				if (!QUERY_BOOT(peer, (TPacketGDBoot *) data))
+					return false;
 				break;
 
 			case GD::HAMMER_OF_TOR:
@@ -2388,7 +2492,8 @@ bool CClientManager::ProcessPackets(CPeer * peer)
 				break;
 
 			case GD::SETUP:
-				QUERY_SETUP(peer, dwHandle, data);
+				if (!QUERY_SETUP(peer, dwHandle, data))
+					return false;
 				break;
 
 			case GD::GUILD_CREATE:
@@ -2444,11 +2549,17 @@ bool CClientManager::ProcessPackets(CPeer * peer)
 				break;
 
 			case GD::ITEM_SAVE:
-				QUERY_ITEM_SAVE(peer, data);
+				if (!IsRefusedItemID(peer, ((const TPlayerItem *) data)->id, "ITEM_SAVE"))
+					QUERY_ITEM_SAVE(peer, data);
+				break;
+
+			case GD::ITEM_CREATE:
+				QUERY_ITEM_CREATE(peer, data);
 				break;
 
 			case GD::ITEM_DESTROY:
-				QUERY_ITEM_DESTROY(peer, data);
+				if (!IsRefusedItemID(peer, *(const DWORD *) data, "ITEM_DESTROY"))
+					QUERY_ITEM_DESTROY(peer, data);
 				break;
 
 			case GD::ITEM_FLUSH:
@@ -3777,7 +3888,7 @@ void CClientManager::UpdateItemCacheSet(DWORD pid)
 
 void CClientManager::SendSpareItemIDRange(CPeer* peer)
 {
-	peer->SendSpareItemIDRange();
+	CItemIDRangeManager::instance().SendSpare(peer);
 }
 
 //

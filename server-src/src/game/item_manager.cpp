@@ -219,6 +219,7 @@ LPITEM ITEM_MANAGER::CreateItem(DWORD vnum, DWORD count, DWORD id, bool bTryMagi
 	else
 	{
 		item->SetID(GetNewID());
+		item->SetNewID(true);	// its first save is ITEM_CREATE (A-51)
 
 		if (item->GetType() == ITEM_UNIQUE) // 유니크 아이템은 생성시에 소켓에 남은시간을 기록한다.
 		{
@@ -460,6 +461,16 @@ void ITEM_MANAGER::SaveSingleItem(LPITEM item)
 	t.owner = (t.window == SAFEBOX || t.window == MALL) ? item->GetOwner()->GetDesc()->GetAccountTable().id : item->GetOwner()->GetPlayerID();
 	thecore_memcpy(t.alSockets, item->GetSockets(), sizeof(t.alSockets));
 	thecore_memcpy(t.aAttr, item->GetAttributes(), sizeof(t.aAttr));
+
+	// A new ID's first save tells db it is a creation (accepted only in this core's block and for an ID db does not hold);
+	// later saves are updates (trade, warp, move). The mark stays until the frame is queued (a frame dropped while db is
+	// away does not count; A-51).
+	if (item->IsNewID())
+	{
+		if (db_clientdesc->DBPacket(GD::ITEM_CREATE, 0, &t, sizeof(TPlayerItem)))
+			item->SetNewID(false);
+		return;
+	}
 
 	db_clientdesc->DBPacket(GD::ITEM_SAVE, 0, &t, sizeof(TPlayerItem));
 }

@@ -445,6 +445,7 @@ namespace GD
     constexpr uint16_t UPDATE_CHANNELSTATUS  = 0x905B;
     constexpr uint16_t REQUEST_CHANNELSTATUS = 0x905C;
     constexpr uint16_t SAFEBOX_ACTIVATE      = 0x905D;  // A-19 account safebox activation
+    constexpr uint16_t ITEM_CREATE           = 0x905E;  // A-51 first save of an item made with a new ID (body TPlayerItem)
 
     constexpr uint16_t SETUP                 = 0x90FF;
 }
