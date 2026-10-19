@@ -970,99 +970,100 @@ const int c_aiScoreByRanking[GUILD_RANK_MAX_NUM+1] =
 	500		// 20위
 };
 
-// A reservation is drawn or kept only after its bets were read (A-17 d28, db/GuildWarBoot.h). Returns false when db must
-// not start: the bets of a reservation could not be read (that reservation and the ones after it stay as they are).
+// Both reservation lists are read before any reservation is drawn or kept (A-17 d24), and a reservation is drawn or kept
+// only after its bets were read (A-17 d28, db/GuildWarBoot.h). Returns false when db must not start: a reservation list or
+// the bets of a reservation could not be read (that reservation and the ones after it stay as they are).
 bool CGuildManager::BootReserveWar()
 {
-	const char * c_apszQuery[2] = 
+	const char * c_apszQuery[guild_war_boot::LIST_COUNT] = 
 	{
 		"SELECT id, guild1, guild2, UNIX_TIMESTAMP(time), type, warprice, initscore, bet_from, bet_to, power1, power2, handicap FROM guild_war_reservation WHERE started=1 AND winner=-1",
 		"SELECT id, guild1, guild2, UNIX_TIMESTAMP(time), type, warprice, initscore, bet_from, bet_to, power1, power2, handicap FROM guild_war_reservation WHERE started=0"
 	};
+	const char * c_apszWhat[guild_war_boot::LIST_COUNT] = { "reservations in progress", "pending reservations" };
 
-	for (int i = 0; i < 2; ++i)
-	{
-		auto pmsg = CDBManager::instance().DirectQuery(c_apszQuery[i]);
-
-		if (pmsg->Get()->uiNumRows == 0)
-			continue;
-
-		std::vector<TGuildWarReserve> vecRows;
-		MYSQL_ROW row;
-
-		while ((row = mysql_fetch_row(pmsg->Get()->pSQLResult)))
+	return guild_war_boot::BootReservations<TGuildWarReserve>(
+		[&c_apszQuery, &c_apszWhat](guild_war_boot::EReservationList eList, std::vector<TGuildWarReserve> & vecRows)
 		{
-			int col = 0;
-
-			TGuildWarReserve t;
-
-			str_to_number(t.dwID, row[col++]);
-			str_to_number(t.dwGuildFrom, row[col++]);
-			str_to_number(t.dwGuildTo, row[col++]);
-			str_to_number(t.dwTime, row[col++]);
-			str_to_number(t.bType, row[col++]);
-			str_to_number(t.lWarPrice, row[col++]);
-			str_to_number(t.lInitialScore, row[col++]);
-			str_to_number(t.dwBetFrom, row[col++]);
-			str_to_number(t.dwBetTo, row[col++]);
-			str_to_number(t.lPowerFrom, row[col++]);
-			str_to_number(t.lPowerTo, row[col++]);
-			str_to_number(t.lHandicap, row[col++]);
-			t.bStarted = 0;
-
-			vecRows.push_back(t);
-		}
-
-		// i == 0 이면 길드전 도중 DB가 튕긴 것이므로 무승부 처리한다.
-		// 또는, 5분 이하 남은 예약 길드전도 무승부 처리한다. (각자의 배팅액을 돌려준다)
-		CGuildWarReserve * pkReserve = NULL;	// the reservation being booted, with its bets
-		char buf[512];
-
-		const bool bBooted = guild_war_boot::Boot(vecRows,
-			[&pkReserve](TGuildWarReserve & t)
+			return StartupSelect(c_apszQuery[eList], "WAR_RESERVE_BOOT", c_apszWhat[eList], [&vecRows](SQLResult * pRes)
 			{
-				pkReserve = new CGuildWarReserve(t);
+				MYSQL_ROW row;
 
-				if (pkReserve->LoadBets())
-					return true;
+				while ((row = mysql_fetch_row(pRes->pSQLResult)))
+				{
+					int col = 0;
 
-				delete pkReserve;
-				pkReserve = NULL;
-				return false;
-			},
-			[i](const TGuildWarReserve & t)
-			{
-				return guild_war_boot::ActionFor(i == 0, (long long) ((int) t.dwTime - CClientManager::instance().GetCurrentTime()));
-			},
-			[&pkReserve, &buf, i](TGuildWarReserve & t)
-			{
-				snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
+					TGuildWarReserve t;
 
-				if (i == 0)
-					sys_log(0, "%s : DB was shutdowned while war is being.", buf);
-				else
-					sys_log(0, "%s : left time lower than 5 minutes, will be canceled", buf);
+					str_to_number(t.dwID, row[col++]);
+					str_to_number(t.dwGuildFrom, row[col++]);
+					str_to_number(t.dwGuildTo, row[col++]);
+					str_to_number(t.dwTime, row[col++]);
+					str_to_number(t.bType, row[col++]);
+					str_to_number(t.lWarPrice, row[col++]);
+					str_to_number(t.lInitialScore, row[col++]);
+					str_to_number(t.dwBetFrom, row[col++]);
+					str_to_number(t.dwBetTo, row[col++]);
+					str_to_number(t.lPowerFrom, row[col++]);
+					str_to_number(t.lPowerTo, row[col++]);
+					str_to_number(t.lHandicap, row[col++]);
+					t.bStarted = 0;
 
-				pkReserve->Draw();
-				delete pkReserve;
-				pkReserve = NULL;
-			},
-			[this, &pkReserve, &buf, i](TGuildWarReserve & t)
-			{
-				snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
-				sys_log(0, "%s : OK", buf);
-				m_map_kWarReserve.insert(std::make_pair(t.dwID, pkReserve));
-				pkReserve = NULL;
+					vecRows.push_back(t);
+				}
 			});
-
-		if (!bBooted)
+		},
+		[this](guild_war_boot::EReservationList eList, std::vector<TGuildWarReserve> & vecRows)
 		{
-			sys_err("GuildWar: BootReserveWar: the bets of a reservation could not be read; db does not start");
-			return false;
-		}
-	}
+			const int i = eList;
 
-	return true;
+			// i == 0 이면 길드전 도중 DB가 튕긴 것이므로 무승부 처리한다.
+			// 또는, 5분 이하 남은 예약 길드전도 무승부 처리한다. (각자의 배팅액을 돌려준다)
+			CGuildWarReserve * pkReserve = NULL;	// the reservation being booted, with its bets
+			char buf[512];
+
+			const bool bBooted = guild_war_boot::Boot(vecRows,
+				[&pkReserve](TGuildWarReserve & t)
+				{
+					pkReserve = new CGuildWarReserve(t);
+
+					if (pkReserve->LoadBets())
+						return true;
+
+					delete pkReserve;
+					pkReserve = NULL;
+					return false;
+				},
+				[i](const TGuildWarReserve & t)
+				{
+					return guild_war_boot::ActionFor(i == 0, (long long) ((int) t.dwTime - CClientManager::instance().GetCurrentTime()));
+				},
+				[&pkReserve, &buf, i](TGuildWarReserve & t)
+				{
+					snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
+
+					if (i == 0)
+						sys_log(0, "%s : DB was shutdowned while war is being.", buf);
+					else
+						sys_log(0, "%s : left time lower than 5 minutes, will be canceled", buf);
+
+					pkReserve->Draw();
+					delete pkReserve;
+					pkReserve = NULL;
+				},
+				[this, &pkReserve, &buf, i](TGuildWarReserve & t)
+				{
+					snprintf(buf, sizeof(buf), "GuildWar: BootReserveWar : step %d id %u GID1 %u GID2 %u", i, t.dwID, t.dwGuildFrom, t.dwGuildTo);
+					sys_log(0, "%s : OK", buf);
+					m_map_kWarReserve.insert(std::make_pair(t.dwID, pkReserve));
+					pkReserve = NULL;
+				});
+
+			if (!bBooted)
+				sys_err("GuildWar: BootReserveWar: the bets of a reservation could not be read; db does not start");
+
+			return bBooted;
+		});
 }
 
 // Both return false when the database did not answer: the guild power must then not be computed from made-up values

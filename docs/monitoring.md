@@ -242,6 +242,8 @@ değişmedi), `EmpireSelectFailed: … refused (has character …, select state 
 
 **Lonca savaşı bahisleri açılışta (A-17 d28, `docs/worklog/2026-10-18-guild-war-bet-boot-d28.md`):** her rezervasyonun bahisleri aynı kuralla okunur; `syserr` satırları `GUILD_BOOT` ile aynı biçimde, etiket `WAR_BET_BOOT: bets of war N …` (bekliyor, hâlâ bekliyor, okundu, okunamıyor/vazgeçti → db açılmaz, durdurma). db açılmazsa db `syserr`'de ayrıca `GuildWar: BootReserveWar: the bets of a reservation could not be read; db does not start`. Rezervasyon kapanınca `WAR_REWARD: Draw. war_id N` ve iade satırı; iade DB'ye async yazılır.
 
+**Lonca savaşı rezervasyonları açılışta (A-17 d24, `docs/worklog/2026-10-19-guild-war-reservation-read-d24.md`):** iki rezervasyon listesi aynı kuralla okunur ve ikisi de okunmadan hiçbir rezervasyon kapatılmaz/tutulmaz; `syserr` etiketi `WAR_RESERVE_BOOT: reservations in progress …` (devam eden, `started=1 AND winner=-1`) ve `WAR_RESERVE_BOOT: pending reservations …` (bekleyen, `started=0`), satırlar `GUILD_BOOT` ile aynı biçimde. Bu satırlar yalnız `syserr`'de; `BootReserveWar : step …` ve `WAR_REWARD` satırları `syslog`'da (sırayı zaman damgasıyla karşılaştır). Önceden başarısız rezervasyon okuması yalnız genel `AsyncSQL: failed … select.guild_war_reservation` satırı bırakıyor, db sağlıklı görünüyordu.
+
 **Okurken:** `exec_*` uzun ama `e1205=0` → Aria/MyISAM tablo kilidi beklemesine **işaret** (kanıt değil); dbstat'ın
 `table_locks_waited`'ı ile birlikte oku. `retry>0` ve `stuck_ms` büyüyorsa o bağlantı veritabanına ulaşamıyor; arkasındaki
 bütün sorgular sırayla bekliyor (`cq`, `oldest_ms`, `q_bytes`) — 2a'da bu bilerek böyle (sıra ve ReturnQuery bariyeri

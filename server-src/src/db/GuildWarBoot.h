@@ -13,6 +13,12 @@
 // no bet). The bet SELECT is a read-only startup statement and gets the same classes as the guild read: waited on before
 // the main loop when it can come back, a few attempts for a client/protocol state, db does not start otherwise. A new
 // reservation made at run time has no bets by construction (its id was just given by the INSERT), so it reads nothing.
+//
+// The reservations themselves come from two SELECTs (A-17 d24, RB-29): in progress (started=1, winner=-1), then pending
+// (started=0). A failed one was taken as an empty table too: its reservations were neither drawn (no refund until a later
+// clean start) nor sent to the game (not listed for bets, not started at their time). Now both are read-only startup
+// statements with the same classes, and both are read before any reservation is drawn or kept: when one cannot be read db
+// does not start and nothing was done (no draw, no refund written) for either list.
 
 #include <vector>
 
@@ -47,6 +53,32 @@ namespace guild_war_boot
 			else
 				keep(row);
 		}
+
+		return true;
+	}
+
+	enum EReservationList : int
+	{
+		LIST_IN_PROGRESS,	// started=1, winner=-1
+		LIST_PENDING,		// started=0
+		LIST_COUNT,
+	};
+
+	// readList(list, rows) fills rows from one reservation SELECT and returns true only when it was read (an applied empty
+	// result is read: no reservation). Both lists are read first; then bootList(list, rows) for each, in order. Returns false
+	// when a list was not read (nothing booted) or bootList returned false (as Boot).
+	template <typename Row, typename ReadList, typename BootList>
+	bool BootReservations(ReadList readList, BootList bootList)
+	{
+		std::vector<Row> lists[LIST_COUNT];
+
+		for (int i = 0; i < LIST_COUNT; ++i)
+			if (!readList(static_cast<EReservationList>(i), lists[i]))
+				return false;
+
+		for (int i = 0; i < LIST_COUNT; ++i)
+			if (!bootList(static_cast<EReservationList>(i), lists[i]))
+				return false;
 
 		return true;
 	}
