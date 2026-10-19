@@ -83,6 +83,7 @@ Sunucu VM'de `service m2dev` olarak çalışır. Ayrıntı: `docs/build-and-run.
 - `start.py` açılışta SIGHUP ile ölüyor → `docs/worklog/2026-10-04-vm-autostart-sighup.md`
 - Server listesindeki "Test" kaydı `127.0.0.1`'e gidiyor, kullanılmıyor; geliştirmede "01. Metin2" seçilir.
 - Host belleği dolunca VirtualBox VM'i askıya alır; Windows bu hâldeyken yeniden başlarsa VM kesilir, bekleyen disk yazmaları kaybolur ve MariaDB Aria kaydı bozulabilir. Önce VM'i kapat (`ssh bsd shutdown -p now`) → `docs/worklog/2026-10-05-server-metrics.md`
+- Host commit tükenmesi VM'i guru meditation'a sokabilir (2026-10-19); öncesinde Windows `Resource-Exhaustion-Detector 2004` uyarıları birikir. Çökme anını VM'e dokunmadan kopyala (`VBox.log` açılışta döner), sonra kurtar → `docs/worklog/2026-10-20-a50-after-vm-crash-recovery.md`
 - Çekirdekler arası P2P portları kodda kimlik doğrulamasız; sadece firewall (`deploy/freebsd/pf.conf`) korur. Yeni sunucuda bu kural şart → `docs/production-checklist.md`, `docs/worklog/2026-10-05-p2p-firewall.md`
 
 <!-- M2_LITE_BRAIN_END -->

@@ -1,33 +1,33 @@
 # Durum
 
-Kapsadığı commit: `main` `705a41e7c` (PR #44 merge) + bu docs commit'i, 2026-10-19. **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline 705a41e7c..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: `main` `ccbb5d624` (PR #46 merge) + bu docs commit'i, 2026-10-20. **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline ccbb5d624..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
-- **A-50 P0 / KRİTİK:** db kesintisinden sonra game→db akışı bozuluyor. `DBPacketHeader` bağlantı yokken gövdesiz başlık bırakıyor;
-  RB-30'da db bir çekirdeğin `SETUP`'ını kaçırıp çöp işledi ve `quest`'e 6 çöp satır yazdı (temizlendi). Kod yok; düzeltme tasarımı
-  onay bekliyor. **İşletim kuralı: db tek başına yeniden başlatılmaz**, bütün servis birlikte (`docs/monitoring.md` desync satırı).
-- **A-51** (yeniden açılan db item ID aralıklarını tekrar dağıtabilir) ve **A-52** (kesintide kaybolan yazımlar) açık, A-50'ye bağlı.
-- **A-27 A1** (RB-30 BEFORE durduruldu): yang oyunda düştü, bahis kayboldu, DB'ye yazıldığı kanıtlanmadı. A1/A3/A4/A5/A6 ve D1 beklemede.
-- **Bahis sistemi production-ready değil** (A-27/D-8, A-49). **MERGED:** d24 PR #43 (`7de0e0c91`), d28 #41, d23 #40 ve öncekiler.
-- **A-41 açık, ölçülmüş yüksek öncelik:** 10000 paketlik tek bağlantı burst'ü ≈100 ms tur / 14 geç pulse; production öncesi.
+- **A-50 ✅ CLOSED / RUNTIME PASS / MERGED (yalnız framing)**: PR #46 `ccbb5d624`, RB-30 AFTER Aşama 1 PASS. Production-ready değil.
+- **A-51 sıradaki iş** (yeniden açılan db / kapanan peer item ID bloklarını tekrar dağıtabilir; çakışma kontrolü çalışmıyor; aynı ID
+  sahibi sessizce değiştirir). İşletim kuralı sürüyor: **db tek başına yeniden başlatılmaz**, bütün servis birlikte.
+- **A-52** (kesintide kaybolan yazımlar): `ITEM_SAVE` kaybı runtime'da kanıtlandı; tasarım A-27/D-8 ile ortak olay altyapısına bağlı.
+- **Test VM 2026-10-19 guru meditation** (host commit tükenmesi, A-57) → kurtarıldı: dosya sistemi `fsck -p`, MariaDB Aria/InnoDB
+  kurtarması, kritik tablolar OK, veri kaybı yok; **iki `affect` satırının kimliği UNKNOWN** (sayı admin oturumuyla tutarlı, satır
+  düzeyinde kanıtlanmadı). Çökme anı kopyası host'ta korunuyor.
+- **Bahis sistemi production-ready değil** (A-27/D-8, A-49). **A-41** ölçülmüş yüksek öncelik (production öncesi).
 
 ## Sıradaki (her adım ayrı etki analizi + onay)
-1. **A-50** etki analizi + en küçük güvenli düzeltme (game: çerçeve tek çağrıda + `PHASE_DBCLIENT`'te tampon temizliği; db: çerçeve
-doğrulaması) → birim/model testleri → RB-30 AFTER. 2. **A-51** (protokol: `SETUP`'ta aralık bildirimi). 3. **A-52** tasarımı.
-4. A-27 bahis ekonomisi (A1, A3, A4, A5, A6, End). 5. A-17 kalanları (g16, d9, d33, d12, g4, g9) → şema yönetimi → InnoDB + yük testi.
-Bağımsız, production öncesi: **A-41/A-40**, **A-35** + A-45, A-43, A-49, A-53 (düşük), Faz 3.6 panel gereksinimi.
-Açık: A-47, A-48, A-43, A-44 (Unverified), A-45, A-46, A-42, A-28, A-38, A-39, A-34, A-36, A-37, A-30 (Unverified), A-15, A-16, A-20…A-26, T-3, T-4, `db.core`, A-14, A-12, CHECKPOINT, release yolu.
+1. **A-51** izole dal: kalıcı blok defteri + çekirdek kimliği + `BOOT`/`SETUP` protokolü + yeni item oluşturma ayrımı → birim testleri →
+VM kabul testi (şema değişikliği ayrıca onaylı). 2. **A-52** tasarımı (A-27/D-8 ile). 3. A-27 bahis ekonomisi. 4. A-17 kalanları.
+Bağımsız: **A-56** (`ntpd`, planlı tam yeniden başlatmada), A-54, A-55, A-41/A-40, A-35 + A-45, A-43, A-49, A-53, Faz 3.6.
+Açık: A-47, A-48, A-44 (Unverified), A-46, A-42, A-28, A-38, A-39, A-34, A-36, A-37, A-30, A-15, A-16, A-20…A-26, T-3, T-4, A-14, A-12.
 
 ## Senden bekleyen kararlar
-- A-50 düzeltme onayı; RB-30 script kapısı düzeltmeleri kalıcı mı (`rb30/script-changes.txt`); `RbG27M` (pid 43) fixture kalsın mı
-- Geçici dosyalar (onaysız silinmez): `/root/d24-test`, `/root/d28-test`, `/var/tmp/m2rb2{8probe,9probe,9after}`, `rb2{8,9}/tmpcheck`, yerel `/tmp/ev-vm.txt`
-- Admin Panel (Faz 3.6) önceliği; 2b-3 önceliği; A-46 ürün kararı; A-18 ölçümü; `Start()` bağlantı döngüsü (Unverified aday); binlog + PITR
+- `ntpd` açılışı (A-56) ve zamanı; MariaDB `*_recover_options` politikası (production-checklist V-1); host commit izleme (A-57)
+- Geçici dosyalar (onaysız silinmez): `/root/a50-test`, `/root/{src,build,server-src}-{3a67f065c20a,ad71c568b8a3}*`, `/tmp/a50-w-*.txt`,
+  `/tmp/rb30a-*.txt`, `/var/tmp/m2rb30a-restore`, `/var/tmp/m2rb29{after,probe}`, `/root/d24-test`, `/root/d28-test`; host:
+  koruma kopyası `…\M2DEV_FREEBSD151_ACCEPTANCE-preserve-20261019-guru\` (8,7 GB), `~/.m2dev/recovered-from-crash-image-20261019/`
+- Admin Panel (Faz 3.6) önceliği; A-46 ürün kararı; A-18 ölçümü; binlog + PITR
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: runtime'da test edilen exact **`25015f9b02ac`** game/db çifti çalışıyor (merge commit'inden derlenmedi; `main`'de sonrası yalnız
-docs). Rollback çifti `.prev.20261019T094318Z.60583` = `e9538824037a`. RB-30 sonrası temiz başlangıç (4/4 `SETUP`, desync 0). Fixture'lar
-silindi; `RbG27M` duruyor. Korunuyor: `/root/{src,build,server-src}-{d74d5f055702,e9538824037a,25015f9b02ac}*`, `/root/acceptance/*`,
-`share/bin/.prev.*`, bütün yedekler. Worktree `../metin2-development-a43` (bu iş için `docs/rb30-framing`; yerel `fix/d24-…`,
-`docs/d24-closeout` dalları duruyor). Windows'tan önce `ssh bsd shutdown -p now`.
+Test VM: exact **`ad71c568b8a3`** game/db çifti (= merge ağacı) çalışıyor; rollback `.prev.20261019T154403Z.74916` = `25015f9b02ac`.
+Kurtarılmış durumun ilk yedeği `m2dev-20261019T221700Z-hot`; son tutarlı yedek `164328Z` (çökmeden önce). Korunuyor: `/root/acceptance/*`,
+`share/bin/.prev.*`, bütün yedekler. Worktree `../metin2-development-a43`. Windows'tan önce `ssh bsd shutdown -p now`.

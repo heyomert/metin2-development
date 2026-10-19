@@ -554,6 +554,12 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   INCONCLUSIVE. Temizlik: baseline aynı (fark yalnız AUTO_INCREMENT), temiz başlangıçta 4/4 `SETUP`, desync 0, admin giriş/çıkış
   (Wind Shoes soket güncellemesi, beklenen). Kanıt `/root/acceptance/rb30/` (`SUMMARY.txt`, `before/5-containment/`,
   `script-changes.txt`).
+- **AFTER Aşama 1 (A-50, yalnız framing; bahis/A1 yok):** 2026-10-19, exact `ad71c568b8a3` (PR #46 head, merge `ccbb5d624`) →
+  **PASS.** Kesintide core3'te 129 çerçeve bütün olarak düştü (`PLAYER_COUNT`, `ITEM_SAVE`, `PLAYER_SAVE`; yetim başlık yok);
+  yeniden bağlantıda 4 `SETUP` + auth, DB_FRAME / PeekPacket / bilinmeyen başlık 0, çöp quest 0, aralık ataması 0, PID değişimi
+  yok; yeni db'nin oyuncu kaydı MySQL'e t=555 sn'de ulaştı. A-52: `ITEM_SAVE` kalıcı kayboldu (konum eski kaldı). `QUEST_SAVE`
+  oluşmadı (runtime'da kanıtlanmadı). Temizlik baseline aynı; sonra admin giriş/çıkışı (Wind Shoes, Moon Elixir soketleri).
+  Kanıt `/root/acceptance/rb30/after/`; ayrıntı `docs/worklog/2026-10-20-a50-after-vm-crash-recovery.md`.
 
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
