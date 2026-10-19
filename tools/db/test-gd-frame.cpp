@@ -318,7 +318,8 @@ int main()
 		check(gf::FindRule(GD::QUEST_SAVE, q) && q.eKind == gf::KIND_MULTIPLE && q.uiSize == sizeof(TQuestTable), "T2 QUEST_SAVE: whole TQuestTable entries (questpc.cpp:582)");
 		check(gf::FindRule(GD::SETUP, st) && st.eKind == gf::KIND_SETUP && st.uiSize == sizeof(TPacketGDSetup) && st.uiElement == sizeof(TPacketLoginOnSetup),
 				"T3 SETUP: TPacketGDSetup + TPacketLoginOnSetup per login (desc_client.cpp:150-209)");
-		check(gf::FindRule(GD::HAMMER_OF_TOR, hm) && hm.eKind == gf::KIND_ANY, "T4 HAMMER_OF_TOR: handled no-op, no sender");
+		check(gf::FindRule(GD::HAMMER_OF_TOR, hm) && hm.eKind == gf::KIND_EXACT && hm.uiSize == 0,
+				"T4 HAMMER_OF_TOR (handled no-op, no sender): exact 0, never a body");
 		gf::Rule x;
 		check(!gf::FindRule(0, x) && !gf::FindRule(0xFFFF, x) && !gf::FindRule(0x7777, x), "T5 headers db does not handle are unknown (0, 0xFFFF, 0x7777)");
 	}
@@ -393,6 +394,12 @@ int main()
 		Frame(u.in, GD::SETUP, 0, su.data(), (uint32_t) su.size());
 		uint32_t x = 1; Frame(u.in, 0x7777, 0, &x, 4);
 		check(!Process(u) && u.eLast == gf::VERDICT_UNKNOWN_HEADER, "S9 unknown header after SETUP: rejected (was logged and skipped)");
+		Peer h; TBytes sh = SetupBody(false, 0);
+		Frame(h.in, GD::SETUP, 0, sh.data(), (uint32_t) sh.size());
+		Frame(h.in, GD::HAMMER_OF_TOR, 0, nullptr, 0);
+		HeaderOnly(h.in, GD::HAMMER_OF_TOR, 36872);
+		check(!Process(h) && h.processed == std::vector<uint16_t>({ GD::SETUP, GD::HAMMER_OF_TOR }) && h.eLast == gf::VERDICT_SIZE,
+				"S9b HAMMER_OF_TOR: empty frame accepted, a frame announcing a body rejected from its header (no 2 MiB swallow)");
 	}
 	{
 		// after the close the game connects again with an empty buffer: SETUP first, then normal traffic

@@ -91,6 +91,7 @@ namespace gd_frame
 			GD_EXACT(DELETE_AWARDID, sizeof(TPacketDeleteAwardID));
 			GD_EXACT(UPDATE_CHANNELSTATUS, sizeof(TChannelStatus));
 			GD_EXACT(REQUEST_CHANNELSTATUS, 0);
+			GD_EXACT(HAMMER_OF_TOR, 0);	// handled as a no-op and nobody sends it: a body is never accepted
 
 			case GD::QUEST_SAVE:
 				rule = Rule{ KIND_MULTIPLE, static_cast<uint32_t>(sizeof(TQuestTable)), 0 };
@@ -98,10 +99,6 @@ namespace gd_frame
 
 			case GD::SETUP:
 				rule = Rule{ KIND_SETUP, static_cast<uint32_t>(sizeof(TPacketGDSetup)), static_cast<uint32_t>(sizeof(TPacketLoginOnSetup)) };
-				return true;
-
-			case GD::HAMMER_OF_TOR:	// handled as a no-op; no sender
-				rule = Rule{ KIND_ANY, 0, 0 };
 				return true;
 		}
 #undef GD_EXACT

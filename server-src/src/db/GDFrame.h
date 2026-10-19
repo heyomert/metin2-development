@@ -19,7 +19,7 @@ namespace gd_frame
 		KIND_EXACT,		// body is exactly uiSize bytes (0 for frames without body)
 		KIND_MULTIPLE,	// body is a whole number (>= 1) of uiSize-byte elements
 		KIND_SETUP,		// SETUP: uiSize fixed bytes, then uiElement bytes per login (checked again once the body is in)
-		KIND_ANY,		// no size rule: a known header nobody sends and db ignores
+		KIND_ANY,		// no size rule, capped only (no header of db/GDFrameRules.h uses it)
 	};
 
 	struct Rule
