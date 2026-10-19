@@ -87,12 +87,16 @@ bu kodu içerdiğini doğrular.
 - [ ] Şifresi boş hesap yok: `SELECT COUNT(*) FROM account.account WHERE password=''` → `0` (B bunlara girişi zaten engelliyor).
 
 ### ☐ V-1 — db kesintisi güvenliği (A-50, A-51, A-52)
-Durum: **açık, P0.** db kesintisinden sonra game→db akışı bozulup db'nin çöp işlediği RB-30'da kanıtlandı (`docs/worklog/2026-10-19-game-db-framing-rb30.md`).
-- [ ] A-50 düzeltmesi (çerçeve bütünlüğü + db tarafında çerçeve doğrulaması) production binary'sinde ve RB-30 AFTER PASS.
+Durum: **açık.** db kesintisinden sonra game→db akışı bozulup db'nin çöp işlediği RB-30'da kanıtlandı (`docs/worklog/2026-10-19-game-db-framing-rb30.md`);
+A-50 düzeltmesi PR #46'da merge edildi ve test VM'de RB-30 AFTER Aşama 1 PASS (`docs/worklog/2026-10-20-a50-after-vm-crash-recovery.md`).
+- [ ] A-50 düzeltmesi (çerçeve bütünlüğü + db tarafında çerçeve doğrulaması) production binary'sinde (test VM'de RB-30 AFTER PASS: ✅).
 - [ ] A-51 (item ID aralıklarının tekrar dağıtılmaması) çözüldü ya da işletim kuralı belgelendi.
 - [ ] A-52 (kesintide kaybolan yazımlar) için karar ve, gerekiyorsa, düzeltme.
 - [ ] O zamana kadar işletim kuralı: db düşerse **bütün servis birlikte** yeniden başlatılır; db tek başına başlatılmaz;
   `docs/monitoring.md` → "Olay teşhisi" desync satırı izlenir.
+- [ ] MariaDB `aria_recover_options` / `myisam_recover_options` politikası kararlaştırıldı: varsayılan (BACKUP,QUICK) çökme
+  sonrası işlem günlüksüz bir tabloyu ilk açılışta onaysız onarabilir (2026-10-20'de yalnız kontrol yaptı).
+- [ ] Sunucu saati NTP ile eşitleniyor (A-56).
 
 ## Yapılandırma temizliği (Faz 1.8)
 
