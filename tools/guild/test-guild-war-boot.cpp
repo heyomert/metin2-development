@@ -1,8 +1,9 @@
-// TEST TOOL ONLY (no runtime code). A-17 d28 guild war reservations at db start: the boot order of
-// server-src/src/db/GuildWarBoot.h with the bet read of server-src/src/db/StartupRead.h, run as is against scripted SQL
-// outcomes and a model of the reservation rows, their bets and the refunds (item_award) a draw writes. The boot before this
-// change is modelled too (Legacy*) and must fail the same checks: it finds the RB-28 BEFORE state (a failed bet SELECT
-// taken as "no bet", the reservation closed without refund).
+// TEST TOOL ONLY (no runtime code). A-17 d28/d24 guild war reservations at db start: the boot order of
+// server-src/src/db/GuildWarBoot.h with the reads of server-src/src/db/StartupRead.h, run as is against scripted SQL
+// outcomes and a model of the reservation rows, their bets and the refunds (item_award) a draw writes. The boots before
+// these changes are modelled too (Legacy*) and must fail the same checks: they find the RB-28 BEFORE state (a failed bet
+// SELECT taken as "no bet", the reservation closed without refund) and the RB-29 BEFORE state (a failed reservation SELECT
+// taken as an empty table: its reservations neither drawn nor kept, the other list booted anyway).
 //
 //   c++ -std=c++20 -I server-src/src -o test-guild-war-boot tools/guild/test-guild-war-boot.cpp && ./test-guild-war-boot
 #include "db/GuildWarBoot.h"
@@ -151,6 +152,132 @@ namespace
 		r.id = id; r.bInProgress = bInProgress; r.llSecondsLeft = llLeft; r.dbBets = bets; r.script = script;
 		return r;
 	}
+
+	// ---- d24: the two reservation SELECTs (in progress, pending) ----
+	struct ListMsg
+	{
+		ESQLResult eResult = ESQLResult::APPLIED;
+		ESQLPolicy ePolicy = ESQLPolicy::NONE;
+		unsigned uiErrno = 0;
+		bool bResultSet = true;
+		std::vector<Row> rows;
+	};
+
+	ListMsg ListFailed(const Msg& m)
+	{
+		ListMsg l;
+		l.eResult = m.eResult; l.ePolicy = m.ePolicy; l.uiErrno = m.uiErrno; l.bResultSet = false;
+		l.rows = { MakeRow(999, false, -1, { { "poison", 999999 } }) };	// must never be booted
+		return l;
+	}
+
+	struct BootWorld : World
+	{
+		std::vector<Row> dbLists[gwb::LIST_COUNT];		// what each SELECT returns when applied
+		std::vector<Msg> scripts[gwb::LIST_COUNT];		// failed outcomes before it is applied (empty = applied at once)
+		bool repeatLast[gwb::LIST_COUNT] = { false, false };	// true: the last scripted failure comes back for ever
+		unsigned uiListQueries[gwb::LIST_COUNT] = { 0, 0 };
+		std::vector<std::string> ops;					// "Q0", "Q1", "bets N", "draw N", "keep N", in order
+		std::vector<unsigned> closed, kept;
+
+		bool ReadList(gwb::EReservationList e, std::vector<Row>& out)
+		{
+			const sr::EOutcome o = sr::Read(
+				[this, e]() {
+					const unsigned n = uiListQueries[e]++;
+					ops.push_back(e == gwb::LIST_IN_PROGRESS ? "Q0" : "Q1");
+					const std::vector<Msg>& sc = scripts[e];
+					if (n < sc.size() || (repeatLast[e] && !sc.empty()))
+						return ListFailed(sc[n < sc.size() ? n : sc.size() - 1]);
+					ListMsg l;
+					l.rows = dbLists[e];
+					return l;
+				},
+				[](const ListMsg& m) { return sr::Classify(m.eResult, m.ePolicy, m.uiErrno, m.bResultSet); },
+				[&out](ListMsg& m) { for (const Row& r : m.rows) out.push_back(r); },
+				[this]() { return uiSlept >= uiStopAtSecond || uiSlept > 100000; },
+				[this]() { ++uiSlept; },
+				[](sr::EEvent, unsigned, unsigned, const ListMsg*) {});
+			return o == sr::OUTCOME_LOADED;
+		}
+
+		bool BootList(gwb::EReservationList e, std::vector<Row>& rows)
+		{
+			return gwb::Boot(rows,
+				[this](Row& r) { ops.push_back("bets " + std::to_string(r.id)); return LoadBets(r); },
+				[e](const Row& r) { return gwb::ActionFor(e == gwb::LIST_IN_PROGRESS, r.llSecondsLeft); },
+				[this](Row& r) { ops.push_back("draw " + std::to_string(r.id)); Draw(r); closed.push_back(r.id); },
+				[this](Row& r) { ops.push_back("keep " + std::to_string(r.id)); kept.push_back(r.id); });
+		}
+
+		void Go()
+		{
+			bBooted = gwb::BootReservations<Row>(
+				[this](gwb::EReservationList e, std::vector<Row>& out) { return ReadList(e, out); },
+				[this](gwb::EReservationList e, std::vector<Row>& rows) { return BootList(e, rows); });
+		}
+
+		bool Has(const std::vector<unsigned>& v, unsigned id) const
+		{
+			for (unsigned x : v)
+				if (x == id)
+					return true;
+			return false;
+		}
+
+		bool EveryDrawKeepAfterItsBets() const
+		{
+			for (size_t i = 0; i < ops.size(); ++i)
+			{
+				const bool bDecision = ops[i].compare(0, 5, "draw ") == 0 || ops[i].compare(0, 5, "keep ") == 0;
+				if (bDecision && (i == 0 || ops[i - 1] != "bets " + ops[i].substr(5)))
+					return false;
+			}
+			return true;
+		}
+
+		bool NoBetReadBefore(size_t n) const	// no bet read, draw or keep among the first n ops
+		{
+			for (size_t i = 0; i < n && i < ops.size(); ++i)
+				if (ops[i][0] != 'Q')
+					return false;
+			return true;
+		}
+	};
+
+	// The boot before d24: each SELECT once; a failed one (no result set, 0 rows) skipped as an empty table; each list
+	// booted right after its own read (bet reads as d28 on main before this change)
+	struct LegacyBootWorld : BootWorld
+	{
+		void Go()
+		{
+			bBooted = true;
+			for (int i = 0; i < gwb::LIST_COUNT; ++i)
+			{
+				const gwb::EReservationList e = static_cast<gwb::EReservationList>(i);
+				ops.push_back(i == 0 ? "Q0" : "Q1");
+				++uiListQueries[e];
+				if (!scripts[e].empty())
+					continue;	// uiNumRows == 0
+				std::vector<Row> rows = dbLists[e];
+				if (!BootList(e, rows))
+				{
+					bBooted = false;
+					return;
+				}
+			}
+		}
+	};
+
+	const TBets kBet = { { "pr2b", 10000 } };
+
+	// RB-29 fixture: R1 in progress (list 0); R2 overdue, R3 and R4 ahead (list 1); a 10000 bet of pr2b on each
+	template <typename W>
+	void Rb29(W& w)
+	{
+		w.dbLists[gwb::LIST_IN_PROGRESS] = { MakeRow(10, true, 10000, kBet) };
+		w.dbLists[gwb::LIST_PENDING] = { MakeRow(11, false, -3600, kBet), MakeRow(12, false, 10000, kBet), MakeRow(13, false, 10000, kBet) };
+	}
 }
 
 int main()
@@ -234,6 +361,79 @@ int main()
 		// A failed attempt's rows never reach the list
 		World w; w.rows = { MakeRow(4, true, 0, kB1, { kKilled, kDown, Applied(kB1) }) }; w.Go();
 		check(w.rows[0].memBets == kB1 && w.Refunded("poison") == 0, "F9 rows of failed attempts never enter the bet list");
+	}
+
+	// ---- D: d24, the two reservation SELECTs ----
+	typedef std::vector<std::string> TOps;
+	const TOps kFullBoot = { "bets 10", "draw 10", "bets 11", "draw 11", "bets 12", "keep 12", "bets 13", "keep 13" };
+	auto Ops = [&kFullBoot](TOps reads) { reads.insert(reads.end(), kFullBoot.begin(), kFullBoot.end()); return reads; };
+	{
+		BootWorld w; Rb29(w); w.Go();
+		check(w.bBooted && w.uiListQueries[0] == 1 && w.uiListQueries[1] == 1 && w.uiSlept == 0, "D1 normal: both SELECTs read once, db starts, no wait");
+		check(w.Has(w.closed, 10) && w.Has(w.closed, 11) && w.Has(w.kept, 12) && w.Has(w.kept, 13) && w.closed.size() == 2 && w.kept.size() == 2,
+				"D2 normal: R1 (in progress) and R2 (overdue) drawn, R3/R4 kept (as before)");
+		check(w.Refunded("pr2b") == 20000 && w.awards.size() == 2, "D3 normal: the two drawn reservations refunded once each");
+		check(w.ops == Ops({ "Q0", "Q1" }), "D4 order: Q0, Q1, then per reservation its bets and draw/keep, in-progress list first");
+	}
+	{
+		BootWorld w; Rb29(w); w.scripts[gwb::LIST_IN_PROGRESS] = { kKilled }; w.Go();
+		check(w.bBooted && w.uiListQueries[0] == 2 && w.uiSlept == 1 && w.ops == Ops({ "Q0", "Q0", "Q1" }) && w.Refunded("pr2b") == 20000,
+				"D5 Q0 killed once (1317, RB-29 boot3): read again after 1 s, R1 drawn and refunded in the same boot (BEFORE: not drawn)");
+		BootWorld d; Rb29(d); d.scripts[gwb::LIST_IN_PROGRESS] = { kDown, kDown }; d.Go();
+		check(d.bBooted && d.uiListQueries[0] == 3 && d.uiSlept == 3 && d.ops == Ops({ "Q0", "Q0", "Q0", "Q1" }), "D6 Q0 database away twice: waited (1 + 2 s), then complete");
+	}
+	{
+		BootWorld w; Rb29(w); w.scripts[gwb::LIST_PENDING] = { kKilled }; w.Go();
+		check(w.bBooted && w.uiListQueries[1] == 2 && w.uiSlept == 1, "D7 Q1 killed once (1317, RB-29 boot1): read again after 1 s, db starts");
+		check(w.Has(w.closed, 11) && w.Has(w.kept, 12) && w.Has(w.kept, 13) && w.Has(w.closed, 10) && w.Refunded("pr2b") == 20000,
+				"D8 R2 drawn and refunded, R3/R4 kept in the same boot (BEFORE: R2 not drawn, R3/R4 not sent to the game)");
+		check(w.ops == Ops({ "Q0", "Q1", "Q1" }) && w.NoBetReadBefore(3),
+				"D9 R1 (in progress) not drawn while Q1 is waited on: no bet read, draw or refund before both lists are read");
+	}
+	{
+		BootWorld p; Rb29(p); p.scripts[gwb::LIST_PENDING] = { kMissing }; p.Go();
+		check(!p.bBooted && p.uiListQueries[1] == 1 && p.closed.empty() && p.kept.empty() && p.awards.empty() && p.ops == TOps({ "Q0", "Q1" }),
+				"D10 Q1 permanent (1146): db does not start; R1 NOT drawn early (no refund written), nothing kept, no bet read");
+		BootWorld q; Rb29(q); q.scripts[gwb::LIST_IN_PROGRESS] = { kMissing }; q.Go();
+		check(!q.bBooted && q.ops == TOps({ "Q0" }) && q.closed.empty() && q.kept.empty() && q.awards.empty(),
+				"D11 Q0 permanent (1146): db does not start; Q1 not sent, nothing booted");
+		BootWorld s; Rb29(s); s.scripts[gwb::LIST_PENDING] = { kSync }; s.repeatLast[gwb::LIST_PENDING] = true; s.Go();
+		check(!s.bBooted && s.uiListQueries[1] == sr::BOUNDED_ATTEMPTS && s.closed.empty() && s.awards.empty(),
+				"D12 Q1 client protocol state every time: 3 attempts, db does not start, nothing drawn");
+		BootWorld t; Rb29(t); t.uiStopAtSecond = 5; t.scripts[gwb::LIST_PENDING] = { kDown }; t.repeatLast[gwb::LIST_PENDING] = true; t.Go();
+		check(!t.bBooted && t.uiSlept < 100 && t.closed.empty() && t.kept.empty() && t.awards.empty(), "D13 stop requested while Q1 is waited on: db does not start, nothing drawn");
+		BootWorld u; Rb29(u); u.scripts[gwb::LIST_PENDING] = { kKilled, kDown, kSync }; u.Go();
+		check(u.bBooted && u.Refunded("poison") == 0 && !u.Has(u.closed, 999) && !u.Has(u.kept, 999) && u.closed.size() == 2 && u.kept.size() == 2,
+				"D14 rows of failed attempts never reach a list");
+	}
+	{
+		BootWorld e; e.Go();
+		check(e.bBooted && e.ops == TOps({ "Q0", "Q1" }) && e.uiSlept == 0 && e.awards.empty(), "D15 both tables empty (applied, 0 rows): db starts at once, nothing booted");
+		BootWorld o; Rb29(o); o.dbLists[gwb::LIST_IN_PROGRESS].clear(); o.Go();
+		check(o.bBooted && o.closed.size() == 1 && o.Has(o.closed, 11) && o.kept.size() == 2, "D16 no war in progress (empty Q0): the pending list booted as usual");
+		BootWorld f; f.scripts[gwb::LIST_PENDING] = { kMissing }; f.Go();
+		check(!f.bBooted, "D17 empty Q0 and a failed Q1: not taken as two empty tables, db does not start");
+	}
+	{
+		BootWorld w; Rb29(w); w.dbLists[gwb::LIST_PENDING][0].script = { kKilled, Applied(kBet) }; w.Go();
+		check(w.bBooted && w.Has(w.closed, 11) && w.Refunded("pr2b") == 20000, "D18 bets of R2 killed once: read again, R2 drawn with its bet refunded (d28)");
+		BootWorld m; Rb29(m); m.dbLists[gwb::LIST_PENDING][1].script = { kMissing }; m.Go();
+		check(!m.bBooted && m.Has(m.closed, 10) && m.Has(m.closed, 11) && m.kept.empty() && m.Refunded("pr2b") == 20000,
+				"D19 bets of R3 not readable: db does not start, R3/R4 untouched, R1/R2 before it handled (d28, unchanged)");
+		check(w.EveryDrawKeepAfterItsBets() && m.EveryDrawKeepAfterItsBets(), "D20 every draw/keep comes right after the bet read of that reservation");
+	}
+	{
+		LegacyBootWorld a; Rb29(a); a.scripts[gwb::LIST_PENDING] = { kKilled }; a.Go();
+		check(a.bBooted && a.Has(a.closed, 10) && !a.Has(a.closed, 11) && a.kept.empty() && a.Refunded("pr2b") == 10000,
+				"L1 legacy model, Q1 killed: db starts; R1 drawn, R2 not drawn, R3/R4 not kept (RB-29 boot1)");
+		LegacyBootWorld b;
+		b.dbLists[gwb::LIST_IN_PROGRESS] = { MakeRow(13, true, 10000, kBet) };
+		b.dbLists[gwb::LIST_PENDING] = { MakeRow(12, false, 10000, kBet) };
+		b.scripts[gwb::LIST_IN_PROGRESS] = { kKilled };
+		b.Go();
+		check(b.bBooted && b.closed.empty() && b.Has(b.kept, 12) && b.awards.empty(), "L2 legacy model, Q0 killed: db starts; R4 not drawn or refunded, R3 kept (RB-29 boot3)");
+		LegacyBootWorld c; Rb29(c); c.scripts[gwb::LIST_PENDING] = { kMissing }; c.Go();
+		check(c.bBooted && c.Has(c.closed, 10) && c.kept.empty(), "L3 legacy model, Q1 permanent: db starts anyway, R1 drawn, the pending list lost");
 	}
 
 	printf("%d passed, %d failed\n", g_pass, g_fail);
