@@ -520,7 +520,7 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **Kanıtlamadığı:** rezervasyon okumasının FATAL/BOUNDED/STOP sınıfları (birim testi D10–D13), oyuncunun iadeyi teslim alması (iade
   **kaydı** doğrulanır; teslim RB-17), mükerrer rezervasyon (A-49), `Draw`'ın iki async yazımı arasındaki pencere (A-27/D-8), game
   çekirdekleri çalışırken uzun bekleme.
-- **İlk koşular (tekrar ölçüt değil):** BEFORE 2026-10-19, kurulu `e9538824037a`, R1..R4=10..13: dört bahis (45.000 → 5.000); boot1
+- **İlk koşular (PR #43; tekrar ölçüt değil):** BEFORE 2026-10-19, kurulu `e9538824037a`, R1..R4=10..13: dört bahis (45.000 → 5.000); boot1
   conn 4091 Q1 1317, R1 Draw + `item_award` 7, R2/R3/R4 için satır yok, `ReserveWarAdd` 0, NPC "There is no guild war…"; boot2 R2 Draw
   + `item_award` 8, R3/R4 göründü; boot3 conn 4329 Q0 1317, R4 `1/-1` kaldı; boot4 R4 Draw + `item_award` 9 → **kusur kanıtlandı,
   kalıcı kayıp yok.** AFTER exact `25015f9b02ac`, R1..R4=14..17: üç bahis (45.000 → 15.000); boot1 conn 4975 Q1 1317, 12:51:03.925

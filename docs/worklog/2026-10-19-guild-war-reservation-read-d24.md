@@ -3,8 +3,8 @@
 - **Tarih:** 2026-10-19
 - **Tür:** düzeltme / karar
 - **Alan:** server-src (db)
-- **Durum:** Aktif — **RUNTIME PASS, PR/merge bekliyor**
-- **PR / commit:** kod `25015f9b02ac288b8984a8d7e5759d3f875f9984` (runtime'da test edilen; dal `fix/d24-guild-war-reservation-read`), PR: bu docs commit'iyle açılan draft PR
+- **Durum:** Aktif — **CLOSED / RUNTIME PASS / MERGED**
+- **PR / commit:** [PR #43](https://github.com/heyomert/metin2-development/pull/43), merge `7de0e0c91daef4ca1248855b1e7b86ecf4f5b202`; kod `25015f9b02ac288b8984a8d7e5759d3f875f9984` (runtime'da test edilen, sonrası yalnız docs)
 
 ## Problem / hedef
 db açılışta lonca savaşı rezervasyonlarını iki SELECT ile okuyor (`CGuildManager::BootReserveWar`): önce devam edenler (`started=1 AND
