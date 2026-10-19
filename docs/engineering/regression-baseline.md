@@ -529,5 +529,31 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   temiz; bahis 40.000 = iade kaydı 40.000 → **PASS.** Her koşuda temizlik (fark yalnız AUTO_INCREMENT) ve admin girişi PASS. Kanıt
   `/root/acceptance/rb29/` (`dryrun/`, `dryrun-after/`, `before/`, `after/`, `SUMMARY.txt`).
 
+### RB-30 db kesintisinde bahis ve game→db akış bütünlüğü (A-27 A1, A-50)
+- **Amaç:** db kapalıyken yapılan lonca savaşı bahsinde oyuncunun yangını, bahis kaydını ve iade kaydını ayrı ayrı ölçmek (Durum
+  A: oyuncu kesinti boyunca oyunda); db tek başına yeniden açıldığında her çekirdeğin akışının doğru çerçevelendiğini, kayıtların
+  db'ye ulaştığını ve item ID aralıklarının tekrar dağıtılmadığını doğrulamak (`docs/worklog/2026-10-19-game-db-framing-rb30.md`).
+- **Ön koşul:** yalnız fixture karakter çevrimiçi (game oturumu + lonca işareti sunucusu bağlantısı, aynı adres; tek açık oturum);
+  servisi yeniden başlatan gözetmen yok; saatlik sıcak yedek (:17) dışında; consistent yedek, taban, SbB1 dump'ları; fixture:
+  üyesiz `RbW30*` loncaları, 3 saat ileride `type=1` rezervasyon, SbB1'e yang ve gözlemci NPC'nin yanı.
+- **Adımlar:** (1) yalnız db `SIGTERM` (SIGKILL yok), G0 (MySQL, flush sonrası) = client; (2) kullanıcı 10.000 bahis; (3) db tek
+  başına açılır, yeniden bağlantı; (4) oyuncu oyundayken kaydın MySQL'e ulaşması (game kaydı ≤3 dk + db önbelleği ≤7 dk;
+  yalnız 120 sn bekleme kanıt değildir); (5) temizlik, tam servis yeniden başlatma, admin yalnız giriş/çıkış.
+- **Kanıt:** core syslog `GUILD_WAR_BET` + `trying DBPacket() while not connected`, `closing client socket`, `connected to
+  server`, `DB_SETUP current user`; db syslog `SETUP: channel … listen …` (her çekirdek için), `PeekPacket: not enough buffer
+  size` (sürekliyse desync), `ItemIDRange: Build`; `log/sql_*.log` `save_*_ok/err`; DB `player.gold`, `guild_war_bet`,
+  `item_award`; fixture dışı parmak izleri.
+- **PASS (AFTER, A-50 düzeltmesinden sonra):** her çekirdeğin `SETUP`'ı işlenir, sürekli `PeekPacket` yok, fixture dışı veri
+  değişmez, oyuncu kayıtları kesinti sonrası db'ye ulaşır; bahis paketinin ve kesinti sırasındaki yazımların akıbeti A-52
+  tasarımına göre ölçülür. **Durdurma kuralı:** desync görülür görülmez db durdurulur (sahte çerçeve dolmadan).
+- **Kanıtlamadığı:** Durum B (kesinti sırasında çıkış), `SIGKILL`/çökme, eski bağlantıda işlenip işlenmediği belirsiz paketler,
+  çekirdek yeniden başlatmada aralık çakışması (A-51).
+- **İlk koşu (tekrar ölçüt değil):** BEFORE 2026-10-19, kurulu `25015f9b02ac`, R1=18 → **durduruldu, PASS değil.** Yang oyunda
+  25.000 → 15.000, bahis paketi düştü, bahis/iade kaydı 0; db açılınca core3'ün `SETUP`'ı işlenmedi, 858 ve 36.882 baytlık sahte
+  çerçeveler, `quest`'e 6 çöp satır (temizlendi; başka değişiklik yok); kayıtlar db'ye ulaşmadı → "DB'ye yazıldı mı"
+  INCONCLUSIVE. Temizlik: baseline aynı (fark yalnız AUTO_INCREMENT), temiz başlangıçta 4/4 `SETUP`, desync 0, admin giriş/çıkış
+  (Wind Shoes soket güncellemesi, beklenen). Kanıt `/root/acceptance/rb30/` (`SUMMARY.txt`, `before/5-containment/`,
+  `script-changes.txt`).
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

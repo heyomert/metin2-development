@@ -132,7 +132,7 @@ bir cümle ("neyi kontrol ettim") yeter; **Orta**'da ilgili maddeler; **Yüksek*
 
 ## 7. Regresyon ailesi seçimi
 
-Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-29). Her PR'da hepsi koşulmaz: değişikliğin
+Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-30). Her PR'da hepsi koşulmaz: değişikliğin
 dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile seçilmezse PR'da `Etkilenmiyor — <neden>` yazılır.
 
 | Değişiklik türü (örnek) | Etkilenebilecek garanti | Zorunlu senaryolar |
@@ -149,6 +149,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | Lonca savaşı bahsi / quest metni (`translate*.lua`) | bahis ve iade yang korunumu, açılışta bahis listesi okunmadan rezervasyonun kapatılmaması, açılışta iki rezervasyon listesi okunmadan hiçbir rezervasyonun işlenmemesi, quest'in her dilde çökmeden çalışması | RB-06, RB-10, RB-17, RB-28, RB-29 + dil dosyası yer tutucu kontrolü |
 | Ekonomi / item (drop, craft, kullanım) | kayıt, çift/kayıp, kalıcılık | RB-06, RB-09, RB-10 (+ ticaret/depo yolu değiştiyse RB-04/RB-05) |
 | SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği, başarısız yazımda önbelleğin bırakılmaması | RB-03, RB-07…RB-14, RB-23, RB-24 (quest yazımı) + `tools/sql-reliability` (S1–S12, sqlprobe), `tools/db-cache` |
+| game↔db bağlantısı / paket çerçeveleme / item ID aralığı | db kesintisi ve yeniden bağlanmada akış bütünlüğü (her çekirdeğin `SETUP`'ı işlenir, çöp çerçeve işlenmez), kesinti sırasında kaybolan yazımların bilinen sınıfı, aralıkların tekrar dağıtılmaması | RB-30 (kontrollü db kesintisi; desync görülünce db hemen durdurulur) + RB-01 |
 | Log / telemetri | gizlilik, defter tutarlılığı | RB-14 |
 
 Seçim gerekçesi etki analizine yazılır ("hangi garanti, neden bu senaryolar"). Yeni bir garanti ortaya çıkarsa senaryo
