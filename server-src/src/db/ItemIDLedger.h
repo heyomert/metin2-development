@@ -79,6 +79,29 @@ namespace item_id_ledger
 		return k >= FIRST_BLOCK && k <= LAST_BLOCK && dwMax == BlockMax(k);
 	}
 
+	// Another connection already holds the identity a BOOT/SETUP names. The game binds its listen port before it contacts
+	// db, so on one host a second live process of an identity cannot exist; two live connections with one identity are a
+	// misconfiguration (same PUBLIC_IP on two hosts) or a stale connection db has not seen closing yet.
+	constexpr int64_t IDENTITY_SILENCE_SECONDS = 15;	// a running core sends PLAYER_COUNT every second
+
+	enum EClash : uint8_t
+	{
+		CLASH_NONE,			// nobody else holds it
+		CLASH_FENCE_OTHER,	// the other connection is stale (same process reconnected, or silent): it may write nothing more
+		CLASH_REFUSE,		// another live process holds it: this connection is refused
+	};
+
+	inline EClash IdentityClash(bool bOther, uint64_t ullOtherNonce, int64_t llOtherLastRecv, uint64_t ullNonce, int64_t llNow)
+	{
+		if (!bOther)
+			return CLASH_NONE;
+		if (ullOtherNonce == ullNonce)
+			return CLASH_FENCE_OTHER;
+		if (llNow - llOtherLastRecv >= IDENTITY_SILENCE_SECONDS)
+			return CLASH_FENCE_OTHER;
+		return CLASH_REFUSE;
+	}
+
 	// What db found in a block: the highest ID in MySQL and in its item cache
 	enum EProbe : uint8_t
 	{

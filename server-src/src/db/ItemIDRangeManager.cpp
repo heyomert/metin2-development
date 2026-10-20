@@ -150,6 +150,22 @@ bool CItemIDRangeManager::Write(const item_id_ledger::Plan & plan, const char * 
 		sys_log(0, "ITEM_ID_LEDGER: %s %s:%u block %u ~ %u role %u nonce %llu", c_pszWhat, owner.strIP.c_str(),
 				(unsigned) owner.wPort, b.dwMin, b.dwMax, (unsigned) b.eRole, (unsigned long long) b.ullNonce);
 
+	// Blocks never move to another identity: an identity that no longer exists (channel removed, port changed) keeps its
+	// rows until they are released by hand with the service stopped (docs). Warn while there is room to do that.
+	size_t uFree = 0;
+	for (uint32_t k = item_id_ledger::FIRST_BLOCK; k <= item_id_ledger::LAST_BLOCK; ++k)
+	{
+		const uint32_t dwMin = item_id_ledger::BlockMin(k);
+		bool bPlanned = false;
+		for (const item_id_ledger::Block & b : plan.vecWrite)
+			bPlanned = bPlanned || b.dwMin == dwMin;
+		if (!bPlanned && !m_ledger.Find(dwMin) && !IsExcluded(dwMin, item_id_ledger::BlockMax(k)))
+			++uFree;
+	}
+	if (uFree < 40)
+		sys_err("ITEM_ID_LEDGER: only %zu free block(s) left; release the rows of identities that no longer exist (service stopped)",
+				uFree);
+
 	return true;
 }
 

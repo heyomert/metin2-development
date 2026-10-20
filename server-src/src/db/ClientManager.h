@@ -288,6 +288,9 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	void		QUERY_ITEM_DESTROY(CPeer * pkPeer, const char * c_pData);
 	// An ID whose ITEM_CREATE was refused: later saves and destroys of it from the same core are refused too (A-51)
 	bool		IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat);
+	// Another connection with the identity of this BOOT/SETUP (ItemIDLedger.h IdentityClash): fences a stale one, false when
+	// a live one holds it (this connection is then refused)
+	bool		ResolveIdentityClash(CPeer * peer, const item_id_ledger::Owner & owner, uint64_t ullNonce, const char * c_pszWhat);
 	void		QUERY_ITEM_FLUSH(CPeer * pkPeer, const char * c_pData);
 
 

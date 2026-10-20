@@ -313,6 +313,17 @@ int main()
 		check(nb.eResult == L::RESULT_NOT_BOUND, "F4 spare request of an unbound connection is refused");
 	}
 
+	// --- one identity, two connections ---
+	{
+		check(L::IdentityClash(false, 0, 0, 5, 100) == L::CLASH_NONE, "I1 no other connection: nothing to do");
+		check(L::IdentityClash(true, 5, 99, 5, 100) == L::CLASH_FENCE_OTHER, "I2 same process on a new connection: the old one is fenced");
+		check(L::IdentityClash(true, 4, 99, 5, 100) == L::CLASH_REFUSE, "I3 another live process with this identity: refused");
+		check(L::IdentityClash(true, 4, 100 - L::IDENTITY_SILENCE_SECONDS, 5, 100) == L::CLASH_FENCE_OTHER,
+				"I4 another process silent for the limit (dead, link gone): fenced");
+		check(L::IdentityClash(true, 4, 100 - L::IDENTITY_SILENCE_SECONDS + 1, 5, 100) == L::CLASH_REFUSE,
+				"I5 just under the limit: still live, refused");
+	}
+
 	// --- capacity ---
 	{
 		L::Ledger led;

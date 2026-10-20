@@ -11,6 +11,8 @@ CPeer::CPeer()
 	m_wP2PPort = 0;
 	m_bSetupDone = false;
 	m_ullBootNonce = 0;
+	m_llLastRecv = time(0);
+	m_bFenced = false;
 
 	memset(m_alMaps, 0, sizeof(m_alMaps));
 

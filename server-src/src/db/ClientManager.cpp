@@ -358,6 +358,9 @@ bool CClientManager::QUERY_BOOT(CPeer* peer, TPacketGDBoot * p)
 		return false;
 	}
 
+	if (!ResolveIdentityClash(peer, itemOwner, p->ullBootNonce, "BOOT"))
+		return false;
+
 	if (!CItemIDRangeManager::instance().Boot(itemOwner, p->ullBootNonce, itemRange, itemRangeSpare))
 	{
 		sys_err("QUERY_BOOT: peer %u (%s) %s:%u got no item ID blocks; closing the connection", peer->GetHandle(), peer->GetHost(),
@@ -1207,6 +1210,9 @@ bool CClientManager::QUERY_SETUP(CPeer * peer, DWORD dwHandle, const char * c_pD
 		return false;
 	}
 
+	if (!ResolveIdentityClash(peer, itemOwner, p->ullBootNonce, "SETUP"))
+		return false;
+
 	if (!CItemIDRangeManager::instance().Setup(peer, itemOwner, p->ullBootNonce, p->itemRange, p->itemSpareRange))
 	{
 		sys_err("QUERY_SETUP: peer %u (%s) %s:%u item ID blocks refused; closing the connection", peer->GetHandle(), peer->GetHost(),
@@ -1637,6 +1643,44 @@ void CClientManager::QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData)
 	sys_err("ITEM_ID_CREATE_REFUSED: id %u vnum %u owner %u window %u from %s: %s; the item is not saved, db's item with this id (if any) is untouched",
 			p->id, p->vnum, p->owner, (unsigned) p->window, szKey,
 			e == item_id_ledger::Ledger::CREATE_DUPLICATE ? "db already holds an item with this id" : "id is not in a block of this core");
+
+	// The game marks the item never to be saved or destroyed again: the refusal outlives this db process (the map above
+	// is memory only; after a db restart a plain ITEM_SAVE/ITEM_DESTROY of the id would reach the other item)
+	const DWORD dwID = p->id;
+	pkPeer->EncodeHeader(DG::ITEM_ID_REFUSED, 0, sizeof(DWORD));
+	pkPeer->Encode(&dwID, sizeof(DWORD));
+}
+
+bool CClientManager::ResolveIdentityClash(CPeer * peer, const item_id_ledger::Owner & owner, uint64_t ullNonce, const char * c_pszWhat)
+{
+	const int64_t llNow = time(0);
+
+	for (CPeer * other : m_peerList)
+	{
+		if (other == peer || other->IsFenced() || other->GetItemOwner() != owner)
+			continue;
+
+		switch (item_id_ledger::IdentityClash(true, other->GetBootNonce(), other->GetLastRecv(), ullNonce, llNow))
+		{
+			case item_id_ledger::CLASH_FENCE_OTHER:
+				sys_err("ITEM_ID_LEDGER: %s of %s:%u nonce %llu: connection %u (nonce %llu, last data %lld s ago) is stale; fenced",
+						c_pszWhat, owner.strIP.c_str(), (unsigned) owner.wPort, (unsigned long long) ullNonce, other->GetHandle(),
+						(unsigned long long) other->GetBootNonce(), (long long) (llNow - other->GetLastRecv()));
+				other->Fence();
+				break;
+
+			case item_id_ledger::CLASH_REFUSE:
+				sys_err("ITEM_ID_LEDGER: %s of %s:%u nonce %llu refused: live connection %u (nonce %llu) holds this identity (two processes with one PUBLIC_IP and port?)",
+						c_pszWhat, owner.strIP.c_str(), (unsigned) owner.wPort, (unsigned long long) ullNonce, other->GetHandle(),
+						(unsigned long long) other->GetBootNonce());
+				return false;
+
+			case item_id_ledger::CLASH_NONE:
+				break;
+		}
+	}
+
+	return true;
 }
 
 bool CClientManager::IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat)
@@ -2355,6 +2399,16 @@ void CPacketInfo::Reset()
 
 bool CClientManager::ProcessPackets(CPeer * peer)
 {
+	// Another connection took this one's identity (A-51): nothing of it is processed any more
+	if (peer->IsFenced())
+	{
+		sys_err("ITEM_ID_LEDGER: fenced connection %u (%s) %s:%u sent data; closing it, nothing processed", peer->GetHandle(),
+				peer->GetHost(), peer->GetItemOwner().strIP.c_str(), (unsigned) peer->GetItemOwner().wPort);
+		return false;
+	}
+
+	peer->SetLastRecv(time(0));
+
 	uint16_t	header;
 	DWORD		dwHandle;
 	DWORD		dwLength;
