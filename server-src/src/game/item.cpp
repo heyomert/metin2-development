@@ -25,7 +25,7 @@ CItem::CItem(DWORD dwVnum)
 	: m_dwVnum(dwVnum), m_bWindow(0), m_dwID(0), m_bEquipped(false), m_dwVID(0), m_wCell(0), m_dwCount(0), m_lFlag(0), m_dwLastOwnerPID(0),
 	m_bExchanging(false), m_pkDestroyEvent(NULL), m_pkUniqueExpireEvent(NULL), m_pkTimerBasedOnWearExpireEvent(NULL), m_pkRealTimeExpireEvent(NULL),
 	m_pkExpireEvent(NULL),
-   	m_pkAccessorySocketExpireEvent(NULL), m_pkOwnershipEvent(NULL), m_dwOwnershipPID(0), m_bSkipSave(false), m_isLocked(false),
+   	m_pkAccessorySocketExpireEvent(NULL), m_pkOwnershipEvent(NULL), m_dwOwnershipPID(0), m_bSkipSave(false), m_bNewID(false), m_isLocked(false),
 	m_dwMaskVnum(0), m_dwSIGVnum (0)
 {
 	memset( &m_alSockets, 0, sizeof(m_alSockets) );
@@ -61,6 +61,7 @@ void CItem::Initialize()
 	m_pkAccessorySocketExpireEvent = NULL;
 
 	m_bSkipSave = false;
+	m_bNewID = false;
 	m_dwLastOwnerPID = 0;
 }
 

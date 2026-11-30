@@ -1,33 +1,28 @@
 # Durum
 
-Kapsadığı commit: `main` `ccbb5d624` (PR #46 merge) + bu docs commit'i, 2026-10-20. **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
-Güncel mi? `git log --oneline ccbb5d624..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
+Kapsadığı commit: dal `fix/a51-item-id-ledger` (PR #48, kod head `92a02cdba` + bu docs commit'i; taban `main` `6813c98d6`), 2026-11-30. **Üzerine yaz, ekleme yapma**; en fazla ~25 satır.
+Güncel mi? `git log --oneline 6813c98d6..origin/main -- . ':!docs/status.md'` bu güncelleme dışında bir şey gösteriyorsa eski olabilir.
 
 ## Şu an
-- **A-50 ✅ CLOSED / RUNTIME PASS / MERGED (yalnız framing)**: PR #46 `ccbb5d624`, RB-30 AFTER Aşama 1 PASS. Production-ready değil.
-- **A-51 sıradaki iş** (yeniden açılan db / kapanan peer item ID bloklarını tekrar dağıtabilir; çakışma kontrolü çalışmıyor; aynı ID
-  sahibi sessizce değiştirir). İşletim kuralı sürüyor: **db tek başına yeniden başlatılmaz**, bütün servis birlikte.
-- **A-52** (kesintide kaybolan yazımlar): `ITEM_SAVE` kaybı runtime'da kanıtlandı; tasarım A-27/D-8 ile ortak olay altyapısına bağlı.
-- **Test VM 2026-10-19 guru meditation** (host commit tükenmesi, A-57) → kurtarıldı: dosya sistemi `fsck -p`, MariaDB Aria/InnoDB
-  kurtarması, kritik tablolar OK, veri kaybı yok; **iki `affect` satırının kimliği UNKNOWN** (sayı admin oturumuyla tutarlı, satır
-  düzeyinde kanıtlanmadı). Çökme anı kopyası host'ta korunuyor.
-- **Bahis sistemi production-ready değil** (A-27/D-8, A-49). **A-41** ölçülmüş yüksek öncelik (production öncesi).
+- **A-51 PR #48: kod + RB-31 VM kabulü PASS, merge onay bekliyor.** Kalıcı item ID defteri (`player.item_id_range`), çekirdek
+  kimliği + nonce, BOOT/SETUP uzlaşması, `ITEM_CREATE`/`ITEM_ID_REFUSED`. VM'de tek çekirdek ve db-yalnız restart çakışmasız.
+- **A-50 ✅ MERGED (yalnız framing)**, production-ready değil. **A-52** (kesinti yazımları) açık; A-27/D-8 ile birlikte tasarlanacak.
+- **İşletim kuralı sürüyor: db tek başına yeniden başlatılmaz** (A-51 artık engel değil; A-52'nin kayıp yazımları yüzünden).
+- **A-58:** VM açılışında servis kalkmayabiliyor (rc betiği eski PID'lere bakıyor); açılıştan sonra `service m2dev status`.
+- **Bahis sistemi production-ready değil** (A-27/D-8, A-49). **A-41** ölçülmüş yüksek öncelik.
 
 ## Sıradaki (her adım ayrı etki analizi + onay)
-1. **A-51** izole dal: kalıcı blok defteri + çekirdek kimliği + `BOOT`/`SETUP` protokolü + yeni item oluşturma ayrımı → birim testleri →
-VM kabul testi (şema değişikliği ayrıca onaylı). 2. **A-52** tasarımı (A-27/D-8 ile). 3. A-27 bahis ekonomisi. 4. A-17 kalanları.
-Bağımsız: **A-56** (`ntpd`, planlı tam yeniden başlatmada), A-54, A-55, A-41/A-40, A-35 + A-45, A-43, A-49, A-53, Faz 3.6.
+1. PR #48 merge (onay) → 2. A-58 rc betiği düzeltmesi → 3. A-52 tasarımı (A-27/D-8 ile) → 4. A-27 bahis ekonomisi → 5. A-17 kalanları.
+Bağımsız: A-59 (kozmetik log), A-56 (`ntpd`), A-57 (host commit izleme), A-54, A-55, A-41/A-40, A-35 + A-45, A-43, A-49, A-53, Faz 3.6.
 Açık: A-47, A-48, A-44 (Unverified), A-46, A-42, A-28, A-38, A-39, A-34, A-36, A-37, A-30, A-15, A-16, A-20…A-26, T-3, T-4, A-14, A-12.
 
 ## Senden bekleyen kararlar
-- `ntpd` açılışı (A-56) ve zamanı; MariaDB `*_recover_options` politikası (production-checklist V-1); host commit izleme (A-57)
-- Geçici dosyalar (onaysız silinmez): `/root/a50-test`, `/root/{src,build,server-src}-{3a67f065c20a,ad71c568b8a3}*`, `/tmp/a50-w-*.txt`,
-  `/tmp/rb30a-*.txt`, `/var/tmp/m2rb30a-restore`, `/var/tmp/m2rb29{after,probe}`, `/root/d24-test`, `/root/d28-test`; host:
-  koruma kopyası `…\M2DEV_FREEBSD151_ACCEPTANCE-preserve-20261019-guru\` (8,7 GB), `~/.m2dev/recovered-from-crash-image-20261019/`
+- PR #48 merge; `ntpd` açılışı (A-56) ve zamanı; MariaDB `*_recover_options` politikası; host commit izleme (A-57)
 - Admin Panel (Faz 3.6) önceliği; A-46 ürün kararı; A-18 ölçümü; binlog + PITR
 
 ## Ortam
 Yerel commit'lenmeyenler: `serverinfo.py` (VM IP), `locale.cfg`, `metin2.cfg`, `client/mark/10_0.tga`. GM `admin`.
-Test VM: exact **`ad71c568b8a3`** game/db çifti (= merge ağacı) çalışıyor; rollback `.prev.20261019T154403Z.74916` = `25015f9b02ac`.
-Kurtarılmış durumun ilk yedeği `m2dev-20261019T221700Z-hot`; son tutarlı yedek `164328Z` (çökmeden önce). Korunuyor: `/root/acceptance/*`,
-`share/bin/.prev.*`, bütün yedekler. Worktree `../metin2-development-a43`. Windows'tan önce `ssh bsd shutdown -p now`.
+Test VM: exact **`92a02cdba`** (A-51, PR head) çalışıyor, migration uygulandı; rollback çifti `.prev.20261130T074438Z.5258` = `ad71c568b8a3`
+(main kodu). Son tutarlı yedek `m2dev-20261130T075132Z`. 2026-11-30 temizliği: eski derleme/test dizinleri, geçici MariaDB dizinleri ve
+eski `.prev` dizinleri silindi; korunanlar `/root/acceptance/*`, yedekler, `build-verify`, `build-baseline-*`, `m2dev-server-snapshot.tar.gz`.
+Worktree `../metin2-development-a51` (bu dal). Windows'tan önce `ssh bsd shutdown -p now`.

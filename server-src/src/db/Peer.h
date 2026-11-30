@@ -3,6 +3,7 @@
 #define __INC_PEER_H__
 
 #include "PeerBase.h"
+#include "ItemIDLedger.h"
 
 class CPeer : public CPeerBase
 {
@@ -64,8 +65,20 @@ class CPeer : public CPeerBase
 
 	bool	SetItemIDRange(TItemIDRangeTable itemRange);
 	bool	SetSpareItemIDRange(TItemIDRangeTable itemRange);
-	bool	CheckItemIDRangeCollision(TItemIDRangeTable itemRange);
-	void	SendSpareItemIDRange();
+	const TItemIDRangeTable & GetItemIDRange() const	{ return m_itemRange; }
+	const TItemIDRangeTable & GetSpareItemIDRange() const	{ return m_itemSpareRange; }
+
+	// The game core this connection belongs to (A-51, ItemIDLedger.h): identity and process nonce, from its BOOT or SETUP
+	void	SetItemOwner(const item_id_ledger::Owner & owner, uint64_t ullNonce)	{ m_itemOwner = owner; m_ullBootNonce = ullNonce; }
+	const item_id_ledger::Owner & GetItemOwner() const	{ return m_itemOwner; }
+	uint64_t	GetBootNonce() const	{ return m_ullBootNonce; }
+
+	// Last time data came in (a running core sends PLAYER_COUNT every second); a fenced connection may write nothing more
+	// and is closed at its next event (another connection took its identity; A-51)
+	void	SetLastRecv(int64_t llNow)	{ m_llLastRecv = llNow; }
+	int64_t	GetLastRecv() const	{ return m_llLastRecv; }
+	void	Fence()			{ m_bFenced = true; }
+	bool	IsFenced() const	{ return m_bFenced; }
 
 	// SETUP of this connection processed: until then only BOOT and SETUP are accepted (A-50, GDFrame.h)
 	bool	IsSetupDone() const	{ return m_bSetupDone; }
@@ -83,6 +96,10 @@ class CPeer : public CPeerBase
 
 	TItemIDRangeTable m_itemRange;
 	TItemIDRangeTable m_itemSpareRange;
+	item_id_ledger::Owner m_itemOwner;
+	uint64_t	m_ullBootNonce;
+	int64_t	m_llLastRecv;
+	bool	m_bFenced;
 
 	std::string m_stPublicIP;
 	bool	m_bSetupDone;

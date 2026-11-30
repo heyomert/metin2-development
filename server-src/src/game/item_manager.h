@@ -360,6 +360,16 @@ class ITEM_MANAGER : public singleton<ITEM_MANAGER>
 		DWORD			GetNewID();
 		bool			SetMaxItemID(TItemIDRangeTable range); // 최대 고유 아이디를 지정
 		bool			SetMaxSpareItemID(TItemIDRangeTable range);
+		// The BOOT answer was processed (A-51: BOOT is sent again on a reconnect until then)
+		bool			HasItemIDRange() const	{ return m_dwCurrentID != 0; }
+		// For SETUP: the held main range (dwUsableItemIDMin = the next ID to give) and spare range, zero before BOOT
+		void			GetItemIDRanges(TItemIDRangeTable & main, TItemIDRangeTable & spare) const
+		{
+			main = m_ItemIDRange;
+			if (m_dwCurrentID)
+				main.dwUsableItemIDMin = m_dwCurrentID;
+			spare = m_ItemIDSpareRange;
+		}
 
 		// DelayedSave: 어떠한 루틴 내에서 저장을 해야 할 짓을 많이 하면 저장
 		// 쿼리가 너무 많아지므로 "저장을 한다" 라고 표시만 해두고 잠깐

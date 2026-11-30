@@ -69,7 +69,7 @@ for h in sorted(rules - cases):
 # 3. order
 dc = read('game/desc_client.cpp')
 setup = dc.replace('\r', '')
-dbp = section(setup, 'void CLIENT_DESC::DBPacket(', '\n}\n', 'game/desc_client.cpp')
+dbp = section(setup, 'CLIENT_DESC::DBPacket(uint16_t', '\n}\n', 'game/desc_client.cpp')	# void before A-51, bool since
 if dbp.find('INVALID_SOCKET') < 0 or dbp.find('INVALID_SOCKET') > dbp.find('DBPacketHeader('):
     findings.append('game/desc_client.cpp: DBPacket writes before its connection check')
 ph = section(setup, 'case PHASE_DBCLIENT:', 'case PHASE_P2P:', 'game/desc_client.cpp')

@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "Peer.h"
-#include "ItemIDRangeManager.h"
 
 CPeer::CPeer()
 {
@@ -11,6 +10,9 @@ CPeer::CPeer()
 	m_wListenPort = 0;
 	m_wP2PPort = 0;
 	m_bSetupDone = false;
+	m_ullBootNonce = 0;
+	m_llLastRecv = time(0);
+	m_bFenced = false;
 
 	memset(m_alMaps, 0, sizeof(m_alMaps));
 
@@ -43,14 +45,10 @@ void CPeer::OnClose()
 {
 	m_state = STATE_CLOSE;
 
-	sys_log(0, "Connection closed. (host: %s)", m_host);
-	sys_log(0, "ItemIDRange: returned. %u ~ %u", m_itemRange.dwMin, m_itemRange.dwMax);
-
-	CItemIDRangeManager::instance().UpdateRange(m_itemRange.dwMin, m_itemRange.dwMax);
-
-	m_itemRange.dwMin = 0;
-	m_itemRange.dwMax = 0;
-	m_itemRange.dwUsableItemIDMin = 0;
+	// The item ID blocks stay with the core's identity: its game process may run on and reconnect, or a new process of it
+	// continues them (A-51, ItemIDLedger.h). Giving them back here let another core get a block still in use.
+	sys_log(0, "Connection closed. (host: %s; item ID blocks kept by %s:%u)", m_host, m_itemOwner.strIP.c_str(),
+			(unsigned) m_itemOwner.wPort);
 }
 
 DWORD CPeer::GetHandle()
@@ -137,28 +135,6 @@ void CPeer::SetMaps(int32_t * pl)
 	thecore_memcpy(m_alMaps, pl, sizeof(m_alMaps));
 }
 
-void CPeer::SendSpareItemIDRange()
-{
-	if (m_itemSpareRange.dwMin == 0 || m_itemSpareRange.dwMax == 0 || m_itemSpareRange.dwUsableItemIDMin == 0)
-	{
-		EncodeHeader(DG::ACK_SPARE_ITEM_ID_RANGE, 0, sizeof(TItemIDRangeTable));
-		Encode(&m_itemSpareRange, sizeof(TItemIDRangeTable));
-	}
-	else
-	{
-		SetItemIDRange(m_itemSpareRange);
-
-		if (SetSpareItemIDRange(CItemIDRangeManager::instance().GetRange()) == false)
-		{
-			sys_log(0, "ItemIDRange: spare range set error");
-			m_itemSpareRange.dwMin = m_itemSpareRange.dwMax = m_itemSpareRange.dwUsableItemIDMin = 0;
-		}
-
-		EncodeHeader(DG::ACK_SPARE_ITEM_ID_RANGE, 0, sizeof(TItemIDRangeTable));
-		Encode(&m_itemSpareRange, sizeof(TItemIDRangeTable));
-	}
-}
-
 bool CPeer::SetItemIDRange(TItemIDRangeTable itemRange)
 {
 	if (itemRange.dwMin == 0 || itemRange.dwMax == 0 || itemRange.dwUsableItemIDMin == 0) return false;
@@ -179,24 +155,3 @@ bool CPeer::SetSpareItemIDRange(TItemIDRangeTable itemRange)
 
 	return true;
 }
-
-bool CPeer::CheckItemIDRangeCollision(TItemIDRangeTable itemRange)
-{
-	if (m_itemRange.dwMin < itemRange.dwMax && m_itemRange.dwMax > itemRange.dwMin)
-	{
-		sys_err("ItemIDRange: Collision!! this %u ~ %u check %u ~ %u",
-				m_itemRange.dwMin, m_itemRange.dwMax, itemRange.dwMin, itemRange.dwMax);
-		return false;
-	}
-
-	if (m_itemSpareRange.dwMin < itemRange.dwMax && m_itemSpareRange.dwMax > itemRange.dwMin)
-	{
-		sys_err("ItemIDRange: Collision with spare range this %u ~ %u check %u ~ %u",
-				m_itemSpareRange.dwMin, m_itemSpareRange.dwMax, itemRange.dwMin, itemRange.dwMax);
-		return false;
-	}
-	
-	return true;
-}
-
-

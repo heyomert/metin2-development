@@ -561,5 +561,20 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
   oluşmadı (runtime'da kanıtlanmadı). Temizlik baseline aynı; sonra admin giriş/çıkışı (Wind Shoes, Moon Elixir soketleri).
   Kanıt `/root/acceptance/rb30/after/`; ayrıntı `docs/worklog/2026-10-20-a50-after-vm-crash-recovery.md`.
 
+### RB-31 item ID blokları: db/çekirdek yeniden başlatma (A-51)
+- **Amaç:** item ID bloklarının db ya da tek çekirdek yeniden başladığında tekrar dağıtılmadığını, yeni item'ın `ITEM_CREATE` ile
+  kaydedildiğini ve yeniden açılan çekirdeğin henüz MySQL'e yazılmamış ID'lerin üstünden devam ettiğini doğrulamak.
+- **Ön koşul:** migration uygulanmış, game+db exact çift birlikte kurulmuş, istemci yok; tutarlı yedek; installer rollback provası.
+- **Adımlar:** (1) normal açılış (boş defter); (2) GM bir item oluşturur ve çıkar; (3) item flush edilmeden o çekirdek tek başına
+  yeniden açılır; (4) db tek başına yeniden açılır; (5) ardından başka bir çekirdek tek başına yeniden açılır; (6) kontrollü durdurma,
+  test item'ı silinir, kurulum yedeğine karşı satır düzeyinde karşılaştırma, tam açılış.
+- **Kanıt:** db syslog `ITEM_ID_LEDGER:` (BOOT/SETUP/yazım), `ItemIDRange`; çekirdek `ItemIDRange: … <başlangıç>`; `player.item_id_range`;
+  `log.log` `GM` satırı (item ID); syserr; `ITEM_ID_CREATE_REFUSED` yok.
+- **PASS:** her çekirdek iki ayrık blok; (3)'te aynı bloklar ve başlangıç = oluşturulan ID + 1; (4)'te defter okunur, çekirdekler
+  yalnız SETUP ile döner, deftere yazım yok, oyun süreçleri aynı; (5)'te yalnız kendi blokları; satır farkı yalnız oturumun sahibi.
+- **Kanıtlamadığı:** yedek aralık isteği, iki makinede aynı PUBLIC_IP, `ITEM_ID_REFUSED`, yük.
+- **İlk koşu:** 2026-11-30, exact `92a02cdba` → **PASS** (ID 50000251; core3 yeniden açılınca başlangıç 50000252; db restart'ta yazım
+  yok). Kanıt `/root/acceptance/a51/`; ayrıntı `docs/worklog/2026-11-30-a51-item-id-ledger.md`.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

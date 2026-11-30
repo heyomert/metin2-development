@@ -477,6 +477,26 @@ LOCK TABLES `item_award` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `item_id_range`
+--
+
+DROP TABLE IF EXISTS `item_id_range`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `item_id_range` (
+  `range_min` int(10) unsigned NOT NULL,
+  `range_max` int(10) unsigned NOT NULL,
+  `owner_ip` varchar(16) NOT NULL,
+  `owner_port` smallint(5) unsigned NOT NULL,
+  `role` tinyint(3) unsigned NOT NULL,
+  `owner_nonce` bigint(20) unsigned NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`range_min`),
+  KEY `owner_idx` (`owner_ip`,`owner_port`)
+) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `item_proto`
 --
 

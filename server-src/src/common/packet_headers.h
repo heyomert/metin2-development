@@ -445,6 +445,7 @@ namespace GD
     constexpr uint16_t UPDATE_CHANNELSTATUS  = 0x905B;
     constexpr uint16_t REQUEST_CHANNELSTATUS = 0x905C;
     constexpr uint16_t SAFEBOX_ACTIVATE      = 0x905D;  // A-19 account safebox activation
+    constexpr uint16_t ITEM_CREATE           = 0x905E;  // A-51 first save of an item made with a new ID (body TPlayerItem)
 
     constexpr uint16_t SETUP                 = 0x90FF;
 }
@@ -558,6 +559,7 @@ namespace DG
     constexpr uint16_t SAFEBOX_ACTIVATE_RESULT = 0x915C;  // A-19 account safebox activation
     constexpr uint16_t ITEM_LOAD             = 0x915D;  // A-17 [pid][count][rows] (common/player_load_guard.h)
     constexpr uint16_t QUEST_LOAD            = 0x915E;  // A-17 [pid][count][rows]
+    constexpr uint16_t ITEM_ID_REFUSED       = 0x915F;  // A-51 [item id]: its ITEM_CREATE was refused, never save it again
 
     constexpr uint16_t MAP_LOCATIONS         = 0x91FE;
     constexpr uint16_t P2P                   = 0x91FF;

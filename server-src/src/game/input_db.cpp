@@ -276,7 +276,7 @@ void CInputDB::PlayerCreateSuccess(LPDESC d, const char * data)
 			t.pos	= initialItems[job][i].pos;
 			t.vnum	= initialItems[job][i].dwVnum;
 
-			db_clientdesc->DBPacket(GD::ITEM_SAVE, 0, &t, sizeof(TPlayerItem));
+			db_clientdesc->DBPacket(GD::ITEM_CREATE, 0, &t, sizeof(TPlayerItem));	// a new ID (A-51)
 		}
 	}
 
@@ -2075,6 +2075,27 @@ int CInputDB::HandleSpareItemIDRange(LPDESC, const char* c_pData)
 	return 0;
 }
 
+// db refused the creation of this item's ID (another item holds it, or it is not in this core's block; A-51): it is never
+// saved or destroyed again from this process, so it can never reach db's item with that ID, also after a db restart. The
+// player keeps it until logout or warp (it exists nowhere else).
+int CInputDB::HandleItemIDRefused(LPDESC, const char* c_pData)
+{
+	const DWORD dwID = *(const DWORD *) c_pData;
+	LPITEM item = ITEM_MANAGER::instance().Find(dwID);
+
+	if (!item)
+	{
+		sys_err("ITEM_ID_REFUSED: id %u not found (already destroyed)", dwID);
+		return 0;
+	}
+
+	item->SetSkipSave(true);
+	item->SetNewID(false);
+	sys_err("ITEM_ID_REFUSED: id %u %s (owner %s) will not be saved or destroyed in db", dwID, item->GetName(),
+			item->GetOwner() ? item->GetOwner()->GetName() : "-");
+	return 0;
+}
+
 int CInputDB::HandleHorseName(LPDESC, const char* c_pData)
 {
 	CHorseNameManager::instance().UpdateHorseName(
@@ -2179,6 +2200,7 @@ void CInputDB::RegisterHandlers()
 	m_handlers[DG::GUILD_SKILL_RECHARGE]       = &CInputDB::HandleGuildSkillRecharge;
 	m_handlers[DG::GUILD_WAR_RESERVE_DEL]      = &CInputDB::HandleGuildWarReserveDelete;
 	m_handlers[DG::ACK_SPARE_ITEM_ID_RANGE]    = &CInputDB::HandleSpareItemIDRange;
+	m_handlers[DG::ITEM_ID_REFUSED]            = &CInputDB::HandleItemIDRefused;
 	m_handlers[DG::UPDATE_HORSE_NAME]          = &CInputDB::HandleHorseName;
 	m_handlers[DG::ACK_HORSE_NAME]             = &CInputDB::HandleHorseName;
 	m_handlers[DG::MYSHOP_PRICELIST_RES]       = &CInputDB::HandleMyshopPricelistRes;

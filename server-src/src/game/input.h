@@ -279,6 +279,7 @@ protected:
 	int HandleGuildSkillRecharge(LPDESC, const char*);
 	int HandleGuildWarReserveDelete(LPDESC, const char*);
 	int HandleSpareItemIDRange(LPDESC, const char*);
+	int HandleItemIDRefused(LPDESC, const char*);
 	int HandleHorseName(LPDESC, const char*);
 	int HandleMyshopPricelistRes(LPDESC, const char*);
 	int HandleRespondChannelStatus(LPDESC, const char*);

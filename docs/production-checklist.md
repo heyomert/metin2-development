@@ -90,7 +90,11 @@ bu kodu içerdiğini doğrular.
 Durum: **açık.** db kesintisinden sonra game→db akışı bozulup db'nin çöp işlediği RB-30'da kanıtlandı (`docs/worklog/2026-10-19-game-db-framing-rb30.md`);
 A-50 düzeltmesi PR #46'da merge edildi ve test VM'de RB-30 AFTER Aşama 1 PASS (`docs/worklog/2026-10-20-a50-after-vm-crash-recovery.md`).
 - [ ] A-50 düzeltmesi (çerçeve bütünlüğü + db tarafında çerçeve doğrulaması) production binary'sinde (test VM'de RB-30 AFTER PASS: ✅).
-- [ ] A-51 (item ID aralıklarının tekrar dağıtılmaması) çözüldü ya da işletim kuralı belgelendi.
+- [ ] A-51 (item ID aralıklarının tekrar dağıtılmaması) production binary'sinde (test VM'de RB-31 PASS: ✅); migration
+  `server/sql/migrations/2026-10-20-a51-item-id-range.sql` db başlamadan önce uygulandı (db tablosuz başlamaz).
+- [ ] Her makinenin `PUBLIC_IP`'si benzersiz (A-51 çekirdek kimliği = public IP + dinleme portu; aynı IP iki makinede ikinci
+  canlı bağlantıyı reddettirir).
+- [ ] rc betiği yeniden başlatmadan sonra servisi güvenilir başlatıyor (A-58).
 - [ ] A-52 (kesintide kaybolan yazımlar) için karar ve, gerekiyorsa, düzeltme.
 - [ ] O zamana kadar işletim kuralı: db düşerse **bütün servis birlikte** yeniden başlatılır; db tek başına başlatılmaz;
   `docs/monitoring.md` → "Olay teşhisi" desync satırı izlenir.

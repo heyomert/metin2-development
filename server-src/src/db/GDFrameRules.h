@@ -44,6 +44,7 @@ namespace gd_frame
 			GD_EXACT(GUILD_USE_SKILL, sizeof(TPacketGuildUseSkill));
 			GD_EXACT(FLUSH_CACHE, sizeof(uint32_t));
 			GD_EXACT(ITEM_SAVE, sizeof(TPlayerItem));
+			GD_EXACT(ITEM_CREATE, sizeof(TPlayerItem));
 			GD_EXACT(ITEM_DESTROY, 2 * sizeof(uint32_t));
 			GD_EXACT(ITEM_FLUSH, sizeof(uint32_t));
 			GD_EXACT(ADD_AFFECT, sizeof(TPacketGDAddAffect));

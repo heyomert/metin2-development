@@ -138,6 +138,10 @@ class CItem : public CEntity
 		void		SetSkipSave(bool b)	{ m_bSkipSave = b; }
 		bool		GetSkipSave()		{ return m_bSkipSave; }
 
+		// Made with a new ID and not yet saved: the first save is ITEM_CREATE (A-51)
+		void		SetNewID(bool b)	{ m_bNewID = b; }
+		bool		IsNewID() const		{ return m_bNewID; }
+
 		bool		IsOwnership(LPCHARACTER ch);
 		void		SetOwnership(LPCHARACTER ch, int iSec = 10);
 		void		SetOwnershipEvent(LPEVENT pkEvent);
@@ -283,6 +287,7 @@ class CItem : public CEntity
 		DWORD		m_dwOwnershipPID;
 
 		bool		m_bSkipSave;
+		bool		m_bNewID;
 
 		bool		m_isLocked;
 		

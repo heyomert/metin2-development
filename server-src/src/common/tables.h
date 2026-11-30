@@ -493,6 +493,13 @@ typedef struct SEmpireSelectPacket
 	uint8_t	bEmpire;
 } TEmpireSelectPacket;
 
+typedef struct tItemIDRange
+{
+	uint32_t dwMin;
+	uint32_t dwMax;
+	uint32_t dwUsableItemIDMin;
+} TItemIDRangeTable;
+
 typedef struct SPacketGDSetup
 {
 	char	szPublicIP[16];	// Public IP which listen to users
@@ -502,6 +509,11 @@ typedef struct SPacketGDSetup
 	int32_t	alMaps[32];
 	uint32_t	dwLoginCount;
 	uint8_t	bAuthServer;
+	// Item ID blocks this core process holds (A-51): its boot nonce, its main range (dwUsableItemIDMin = the next ID it
+	// gives) and its spare range; zero before its BOOT was answered, and on the auth server
+	uint64_t	ullBootNonce;
+	TItemIDRangeTable	itemRange;
+	TItemIDRangeTable	itemSpareRange;
 } TPacketGDSetup;
 
 typedef struct SPacketDGMapLocations
@@ -639,6 +651,10 @@ typedef struct SPacketGDBoot
 {
     uint32_t	dwItemIDRange[2];
 	char	szIP[16];
+	// The core's identity for its item ID blocks (A-51): public IP + client listen port (bound before db is contacted,
+	// so one live process per identity), and a random nonce of this process
+	uint16_t	wListenPort;
+	uint64_t	ullBootNonce;
 } TPacketGDBoot;
 
 typedef struct SPacketGuild
@@ -1035,13 +1051,6 @@ typedef struct tChangeGuildMaster
 	uint32_t idFrom;
 	uint32_t idTo;
 } TPacketChangeGuildMaster;
-
-typedef struct tItemIDRange
-{
-	uint32_t dwMin;
-	uint32_t dwMax;
-	uint32_t dwUsableItemIDMin;
-} TItemIDRangeTable;
 
 typedef struct tUpdateHorseName
 {
