@@ -44,6 +44,12 @@ Sunucu VM'de `service m2dev` olarak çalışır. Ayrıntı: `docs/build-and-run.
 - **Client exe her zaman `client-src`'den derlenir.** Upstream'in hazır exe'si kaynaktan eski kaldı ve login'i bozdu (`docs/worklog/2026-10-04-login-input-secret-mode.md`).
 - **Kök nedeni düzelt.** Hata gizleyen yama yok (`hasattr` guard'ları, yutulan hatalar). Kod ile şema/config çelişirse dışarıda kalan tarafı bul ve onu düzelt.
 - **Değişiklikten sonra kendi çözümünü çürütmeye çalış** (`docs/engineering/change-impact.md` §6, derinlik risk seviyesine göre). Yan etki, yeni hata yolu ve yanlış varsayım ara; kanıt çelişirse savunma, daralt ya da değiştir. Başarısız testi ürüne yüklemeden önce testi doğrula. Yüksek riskte, etkilenmemesi gereken başarı yolunu önce/sonra aynı senaryoyla kanıtla. PASS'in neyi kanıtlamadığını yaz.
+- **İş sırasında çıkan yeni bulgu kaybolmaz** (`docs/engineering/change-impact.md` §6a). Hemen `docs/roadmap.md` → "Açık
+  konular"a ID, önem ve kanıt durumuyla yazılır ve ilişkili maddeye bağlanır; önemine göre sınıflandırılır (aynı kök neden →
+  mevcut işte; kritik/yüksek → sıranın önüne, ayrı PR; orta/düşük → sırada). Bir bulgu yalnız düzeltme + test kanıtıyla ya da
+  kullanıcının açık "kabul edilen risk / ertele" kararıyla kapanır; sessizce düşmez.
+- **Önce mevcut sorunlar, sonra özellik.** Yeni özellik ve Admin Panel geliştirmesi, Kritik/Yüksek açık konular kapanmadan
+  başlamaz; kalan orta/düşük maddeler kayıtlı ve kullanıcı kararıyla ertelenmiş olmalı (`docs/roadmap.md` → "Fazlar").
 - **Katmanlar arası değişiklikler birlikte yapılır:** client C++ ↔ Python UI ↔ server game ↔ db ↔ paketler ↔ proto/data ↔ quest'ler ↔ runtime config.
 - **Diğer Metin2 kaynakları** (Masaüstündeki Anka2, MartySama, lorenzo vb.) bir bulguyu destekleyebilir; değişikliğin asıl dayanağı olamaz.
 - **Asla commit'leme:** gizli bilgiler, `client/assets/root/serverinfo.py`'deki yerel VM IP'si, `client/config/locale.cfg`, `client/log/`, `client/pack/`, `client-src/build/`.

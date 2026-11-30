@@ -128,6 +128,32 @@ bir cümle ("neyi kontrol ettim") yeter; **Orta**'da ilgili maddeler; **Yüksek*
   maliyetini yakaladı.
 - Bir taşma testi ilk denemede PASS verdi ama taşma üretmemişti.
 
+### 6a. İş sırasında çıkan yeni bulgu
+
+Test, red-team ya da VM kabulü sırasında asıl işin dışında bir sorun bulunursa:
+
+1. **Hemen kaydet.** `docs/roadmap.md` → "Açık konular"a yeni ID: ne, kanıt (`yol:satır`, log, komut çıktısı), önem, kanıt
+   durumu (Kanıtlı / Kısmen / Doğrulanmadı). Hangi işte bulunduğunu ve ilişkili maddeleri ID ile yaz (ör. "A-51 kabulünde
+   bulundu; T-4 ile aynı fonksiyon"). Kanıtsız şüphe de kaydedilir ama `Doğrulanmadı` olarak.
+2. **Sınıflandır:**
+   - **Aynı kök neden ya da mevcut düzeltmenin doğruluğunu bozuyor:** mevcut işin kapsamına girer; düzeltilmeden iş bitmiş
+     sayılmaz.
+   - **Bağımsız, Kritik/Yüksek** (veri kaybı, dupe, item/yang, güvenlik, sunucunun kalkmaması/çökmesi): sıranın önüne
+     alınır, ayrı PR. Mevcut iş güvenli bir noktada bitirilir ya da durdurulur; geçici işletim kuralı gerekiyorsa
+     (ör. "db tek başına yeniden başlatılmaz") hemen `status.md`'ye ve ilgili dokümana yazılır.
+   - **Orta/Düşük/kozmetik:** kayıt + sıra; asıl işi durdurmaz.
+3. **Kullanıcıya bildir.** `status.md` "Sıradaki" ve "Senden bekleyen kararlar" güncellenir; sıra değişikliği kullanıcıya
+   söylenir.
+4. **Kapanış.** Bulgu yalnız şu iki yoldan biriyle kapanır: (a) düzeltme + önce/sonra test kanıtı (§6), (b) kullanıcının açık
+   "kabul edilen risk" ya da "ertele" kararı, gerekçesi ve yeniden bakılacak koşuluyla. Sessizce silinmez, unutulmaz;
+   kapanan madde ✅ ile işaretlenir ve PR/worklog'a bağlanır.
+5. **Önleme.** Bulgunun benzerini erken yakalayacak bir sinyal varsa (log, sayaç, regresyon senaryosu, kontrol betiği) yazılır:
+   hemen eklenir ya da Faz 3.7'ye gereksinim olarak not edilir.
+
+**Örnek:** A-50 (framing) düzeltilirken A-51 (item ID tekrar dağıtımı) ve A-52 (kesintide kayıp yazım) bulundu; A-51
+Kritik/Yüksek olduğu için sıranın önüne alındı, A-52 için geçici işletim kuralı yazıldı. A-51 kabulünde A-58 (servis
+açılışta kalkmıyor, önce) ve A-59 (kozmetik log, sırada) bulundu.
+
 ---
 
 ## 7. Regresyon ailesi seçimi

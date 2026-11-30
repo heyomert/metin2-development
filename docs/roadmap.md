@@ -39,8 +39,13 @@ Roadmap'in önceliklerini bu bölüm belirler. Kullanıcının 2026-10-05 tarihl
 
 ## Fazlar
 
-Her faz bir öncekine dayanır. Düşük riskli özellik işleri Faz 1–2 ile paralel yürüyebilir; **yüksek riskli değişiklikler**
+Her faz bir öncekine dayanır. **Karar (2026-11-30): önce mevcut sorunlar, sonra özellik.** Ham files'taki riskler ve hatalar
+testle bulunup kök nedeninden düzeltilir; yeni özellik (Faz 4) ve Admin Panel geliştirmesi (Faz 3) Kritik/Yüksek açık
+konular kapanmadan başlamaz, kalan orta/düşük maddeler kayıtlı ve kullanıcı kararıyla ertelenmiş olmalıdır. İş sırasında
+çıkan yeni bulgular `docs/engineering/change-impact.md` §6a ile kaydedilir ve sınıflandırılır. **Yüksek riskli değişiklikler**
 (ekonomi, item akışı, paket yapısı, DB şeması) en az Faz 1 monitoring'i ve Faz 2 regresyon listesi hazır olmadan yapılmaz.
+Faz 3 ve 4 başlarken önce mimari tasarım (yetki, işlem kaydı, oyuncu verisine yalnız oyun/db yolu üzerinden erişim, yük)
+yapılır ve onaylanır; kod ondan sonra.
 
 ### Faz 0 — Temel ✅
 Repo + upstream doğrulama, client kaynaktan derleme, VM sunucusu (`service m2dev`), MariaDB ayarı, `loginlog2` şema düzeltmeleri,
@@ -86,6 +91,7 @@ sırasında yetkili bir agent kodu taramadan güncel durumu salt okuyabilmeli (`
 | 3.4 | Çevrimdışı veri işlemleri | Sadece hesap çevrimiçi ve db önbelleğinde değilken, işlem kaydıyla |
 | 3.5 | Güvenlik sinyalleri aynı yüzeyde | Yönetim kanalı redleri (K-3), `log.speed_hack` (A-1), başarısız girişler, pf blokları |
 | 3.6 | **DB & persistence gözlemlenebilirliği** (gereksinim, kod yok) | MariaDB / db önbellek süreci / game çekirdeği / disk kaynaklı sorunları panelde ayırt etmek: bağlantı durumu, `eResult`/`ePolicy` sayaçları, retry/recovery, kuyruk ve en eski bekleyen yaşı, gecikme, kilit/deadlock, bağlantı limiti, disk doluluğu (T-3), yeniden başlatma/çökme, son recovery; yazma aşamaları (game belleği → gönderildi → uygulandı → retry → ambiguous → kalıcı hata). İlk sürüm salt okuma; serbest SQL, shell, satır düzenleme, kuyruk temizleme, rastgele restart yok. Sinyal kaynakları ve 6 operasyon senaryosu: `docs/engineering/admin-panel-db-observability.md` |
+| 3.7 | **Sorun önleme ve erken uyarı** (gereksinim, kod yok) | Panel yalnız bugünkü durumu değil, sorunun oluşmadan önceki sinyallerini de göstermeli: hata/`syserr` artış eğilimi, yük ve gecikme eşikleri, beklenmeyen yeniden başlatma, servis/süreç tutarlılığı (ör. `pids.json` ↔ gerçek süreç, A-58/T-4), kapasite sınırları (ör. A-51 boş item ID bloğu < 40), regresyon senaryolarının son durumu ve açık konuların (roadmap ID'leri) takibi. Her yeni bulguda `change-impact.md` §6a madde 5'in önerdiği sinyaller buraya gereksinim olarak eklenir. Uyarı, sebebi gösteren kayda bağlanır (agent teşhisi ile aynı kaynak) |
 
 Hazır araçlar (ör. monitoring için Grafana/Prometheus) değerlendirilmeli; panel oyuna özgü işlemlere ve operasyon
 durumuna odaklanmalı. **Faz 3 entegrasyonu için mevcut telemetri biçimlerini yeniden yazmayı gerektiren zorunlu bir iş
@@ -108,7 +114,8 @@ Kullanıcı listeyi kademe kademe verecek. Her madde: risk seviyesi, bağımlıl
 
 ## Açık konular
 
-Kanıt durumu: **Kanıtlı** = koddan/ortamdan doğrulandı; **Kısmen**; **Doğrulanmadı**.
+Kanıt durumu: **Kanıtlı** = koddan/ortamdan doğrulandı; **Kısmen**; **Doğrulanmadı**. Yeni bulgu ekleme, sınıflandırma ve
+kapanış kuralı: `docs/engineering/change-impact.md` §6a (madde ancak düzeltme + test ya da kullanıcının açık kararıyla kapanır).
 
 | ID | Konu | Önem | Kanıt | Faz |
 |---|---|---|---|---|
