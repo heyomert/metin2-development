@@ -30,6 +30,12 @@ Emin değilsen bir üst seviyeyi seç.
 3. Değişiklik başka bir sistemi bozabilir mi?
 4. Yeni bir bug ya da regresyon oluşturabilir mi? Hangi mevcut davranış değişiyor?
 
+**x64 ve sayısal alanlar (A-64)**
+
+İşaretçi, sayısal hesap, paket veya kalıcı alan değişiyorsa değeri kaynağından son kullanımına kadar izle.
+Her sınırda tür, işaret, birim ve geçerli aralığı karşılaştır. Ara işlem taşıyor mu? Hatalı değer yan etki
+oluşmadan reddediliyor mu? [A-64](mmorpg-modernizasyon-rehberi.md#a-64) kararını §2a'daki akış gerekçesine ekle.
+
 **Stabilite ve yük**
 5. Client crash ya da server/core crash oluşturabilir mi? (null pointer, sınır dışı erişim, beklenmeyen paket)
 6. Yüksek oyuncu sayısında davranışı değişir mi? (oyuncu başına döngü, herkese yayın, harita başına iş)
@@ -65,6 +71,26 @@ Emin değilsen bir üst seviyeyi seç.
 17. Uzun vadede teknik borç oluşturuyor mu? Upstream'den ayrışmayı artırıyor mu?
 18. Mevcut mimari içinde yapılması gerçekten doğru mu, yoksa farklı ya da daha güvenli bir yaklaşım var mı?
 
+### 2a. Akışı koruma, sadeleştirme veya kökten düzeltme
+
+§1'deki risk düzeyine göre yalnız etkilenen akışı incele. Ayrı bir genel temizlik başlatma.
+
+1. **Mevcut yolu izle.** Aktif girişten oyuncuya dönen sonuca kadar çağrıları izle. Kayıt varsa son yazıcıyı ve kalıcı
+   sonucu da bul. Başarı, ret ve ilgili kesinti yollarında hangi kontrolün nerede yapıldığını kaynakla göster.
+2. **Tekrarın işlevini sınayarak karar ver.** İki adım arasında veri, sahiplik veya oturum değişebilir mi? Bir adım
+   kalkarsa yetki, sıralama, önbellek tutarlılığı, kalıcılık veya kurtarma nasıl korunacak? Çağrı sayısı tek başına
+   gereksizlik kanıtı sağlamaz. Performans iddiasını aynı iş yükünde önce ve sonra ölçerek doğrula.
+3. **Kapsamı kanıta göre seç.** Somut bir sorun ya da değişikliğin sağlayacağı bir fayda gösterilemiyorsa akışı koru. Gereksiz iş kanıtlanırsa yalnız o işi
+   kaldır ve sağladığı güvencelerin korunduğunu §6 ile doğrula. Yerel bir değişiklik sorunu başka bir yazıcıya veya
+   hata yoluna taşıyorsa ortak kök nedeni sorumlu katmanda çöz. Genişleyen kapsamın riskini ve onayını §1'e göre değerlendir.
+4. **Şüpheli temele bağımlılık ekleme.** Kritik bir güvence belirsizse ilgili geliştirmeyi durdur, önce kanıt topla.
+   Kusur doğrulanırsa §6a'ya göre kaydet. Kusuru gösteren senaryoyu ve çalışan başarı yolunu düzeltme sonrasında
+   yeniden doğrulamadan bu yola bağımlı özellik ekleme. Bağımsız ve güvenli çalışmalar sürebilir.
+
+**Örnek.** Lonca lideri değişirken `server-src/src/game/guild_manager.cpp:956–975` içinde `FindGuild` iki kez çağrılır.
+Arada asenkron SQL sorgusu vardır. Yanıt gelene kadar lonca dağılabileceği için ikinci kontrol korunur.
+[RB-20](regression-baseline.md) normal devri kapsar. Sorgu sürerken loncanın dağıldığını ayrıca sınamak gerekir.
+
 ---
 
 ## 3. Metin2'ye özel kontrol noktaları
@@ -93,6 +119,10 @@ yüksekse agent kodlamaya başlamaz. Önce şunları sunar: riskler (kanıtla), 
 2. Upstream geçmişi, issue'ları, belgeleri.
 3. Bilgisayardaki diğer Metin2 kaynakları (destekleyici).
 4. Topluluk/forumlar: sadece araştırma. Bulunan çözüm bu projenin koduyla karşılaştırılmadan uygulanmaz.
+
+Kararı etkileyen dil, kütüphane veya servis davranışını kullanılan sürümün resmî belgesinden kontrol et.
+Benzer MMORPG uygulamasından yararlanıyorsan kaynak sürümünü ve burada geçerli olan varsayımları belirt.
+[Modernizasyon rehberi](mmorpg-modernizasyon-rehberi.md) §8'de örnek araştırma kaydı var.
 
 Genel Metin2 bilgisi kanıt değildir.
 
@@ -176,6 +206,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | Ekonomi / item (drop, craft, kullanım) | kayıt, çift/kayıp, kalıcılık | RB-06, RB-09, RB-10 (+ ticaret/depo yolu değiştiyse RB-04/RB-05) |
 | SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği, başarısız yazımda önbelleğin bırakılmaması | RB-03, RB-07…RB-14, RB-23, RB-24 (quest yazımı) + `tools/sql-reliability` (S1–S12, sqlprobe), `tools/db-cache` |
 | game↔db bağlantısı / paket çerçeveleme / item ID aralığı | db kesintisi ve yeniden bağlanmada akış bütünlüğü (her çekirdeğin `SETUP`'ı işlenir, çöp çerçeve işlenmez), kesinti sırasında kaybolan yazımların bilinen sınıfı, aralıkların tekrar dağıtılmaması | RB-30 (kontrollü db kesintisi; desync görülünce db hemen durdurulur) + RB-01 |
+| x64 uyumluluğu veya sayısal alan (A-64) | Adres, hesap, paket ve kayıtta değer korunur. Geçersiz girdi kısmi etki oluşturmaz. | [RB-33](regression-baseline.md#rb-33) ilgili sınırlar ve değişen akışın kendi senaryoları |
 | Log / telemetri | gizlilik, defter tutarlılığı | RB-14 |
 
 Seçim gerekçesi etki analizine yazılır ("hangi garanti, neden bu senaryolar"). Yeni bir garanti ortaya çıkarsa senaryo
@@ -200,13 +231,14 @@ Amaç formu doldurmak değil, **bilinmeyenleri görünür kılmak.** Analiz yap�
 2. **`Etkilenmiyor — <neden>`:** neden zorunlu. Tek başına "yok" ya da "N/A" geçersiz, çünkü "düşünüldü mü, atlandı mı" anlaşılmaz.
 3. **`Bilinmiyor — <neyi kontrol ettim; nasıl öğrenilir>`.** "Sorun olmaz" gibi kanıtsız bir cümle yazmaktan her zaman iyidir.
 
-**`Bilinmiyor` kuralı:** Yüksek riskli işte `Regresyon`, `Crash`, `Yük`, `Güvenlik`, `Ekonomi/dupe`, `Migration/uyum`, `Rollback` ya da
+**`Bilinmiyor` kuralı:** Yüksek riskli işte `Akış`, `Regresyon`, `Crash`, `Yük`, `Güvenlik`, `Ekonomi/dupe`, `Migration/uyum`, `Rollback` ya da
 `Test` alanlarından biri `Bilinmiyor` ise önce araştır; araştırmayla kapanmıyorsa kullanıcıya sor. **`Bilinmiyor` ile koda geçme.**
-Düşük/Orta riskte `Bilinmiyor` PR'da açıkça kalabilir.
+Düşük/Orta riskte kritik güvenceyi etkilemeyen bilinmeyenler PR'da açıkça kalabilir (§2a).
 
 ```text
 Etki analizi — Risk: Düşük | Orta | Yüksek
 Etkilenen: …            Bağlı sistemler: …
+Akış (§2a): mevcut yol ve güvence → koru / sadeleştir / kökten düzelt → gerekçe ve kanıt
 Regresyon riski: …      Crash riski: …
 Yük (CPU/RAM/ağ/DB): …  Güvenlik/exploit: …
 Ekonomi/dupe: …         Migration: … / Eski veriyle uyum: …

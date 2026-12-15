@@ -576,5 +576,29 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **İlk koşu:** 2026-11-30, exact `92a02cdba` → **PASS** (ID 50000251; core3 yeniden açılınca başlangıç 50000252; db restart'ta yazım
   yok). Kanıt `/root/acceptance/a51/`; ayrıntı `docs/worklog/2026-11-30-a51-item-id-ledger.md`.
 
+### RB-33
+
+**x64 ve sayısal veri bütünlüğü (A-64) · Planlandı, henüz çalıştırılmadı.** İlk kabulde
+[A-64 listesinin](mmorpg-modernizasyon-rehberi.md#a-64) tümünü, sonraki değişikliklerde ilgili satırları tekrarla.
+RB-32 ayrı A-60 dalındaki eşya kimliği ret senaryosuna ayrıldı.
+
+1. Aynı kaynak sürümünü ve test verisini sabitle. Windows ve FreeBSD hedeflerinde derlenen ve çalıştırılan dosyaların
+   kimliğini eşleştir. Yerel, VM ve gerçek client sonuçlarını ayrı yaz.
+2. Yerel testte gerçek dönüşüm ve hesap fonksiyonlarını kullan. Alanın en küçük ve en büyük geçerli değerini, bir içini
+   ve bir dışını dene. Geçersiz değeri daraltmadan önce daha geniş türde oluştur. İşaret değişimi için uygun alanlarda
+   −1, 0, 2³¹−1, 2³¹, 2³²−1 ve 2³² sınırlarını seç. Adres yollarında üst 32 biti dolu geçerli bir işaretçinin
+   dönüşte aynı kaldığını doğrula. Bu örnek üretilemediyse kapsamı eksik belirt.
+3. İzole ortamda aynı girdiyi paket, kayıt, yeniden okuma ve tekrar giriş boyunca karşılaştır. NPC mağazasında
+   birim fiyat ve adet ayrı ayrı sığarken çarpımın sınırı aştığı durumu sına (`server-src/src/game/shop.cpp:178`).
+   Geçerli işlem bir kez uygulanmalı. Ticaret reddinde iki oyuncunun bakiyesi ve eşyası korunmalı.
+   Oyuncuya yanlış başarı bildirimi gitmemeli.
+4. Etkilenen akışları önce ve sonra aynı koşullarda çalıştır. Giriş ve yeniden girişte RB-01/06, ticaret ve depoda
+   RB-04/05, quest kaydında RB-24, item ID tahsisinde RB-31 kullan. Ödül aralığında başlangıç, son geçerli kimlik ve
+   tükenme durumunu yerel test verisiyle oluştur. Gerçek kimlik sayacını ilerletme.
+
+**Kabul kanıtı** her denemede beklenen ve gözlenen değer, sonuç, yan etki ve sürüm kaydıdır. Sessiz kırpılma,
+işaret değişimi, kısmi yazım, yanlış log değeri veya açıklanamayan fark varken kabul verilmez. Yalnız x64 derleme
+ya da yerel birim testi gerçek client ve kalıcı kayıt davranışını kanıtlamaz.
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.
