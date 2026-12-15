@@ -401,7 +401,8 @@ Panel kapalı olsa da loglama, arşivleme ve saklama bağımsız çalışmaya de
 
 **Bilinen teşhis açıkları** (`docs/roadmap.md`): T-1 `syserr.log` arşivi test VM'de çalışan süreçlerde doğrulandı (production ayrı); T-2 (1.9) derleme
 kimliği test VM'de çalışan süreçlerde doğrulandı, production temiz-git derleme yolu henüz yok; T-3 disk boş
-alanı ölçülmüyor; T-4 `service m2dev status` tek süreç canlıyken sağlıklı görünüyor.
+alanı ölçülmüyor. T-4 için A-61 öncesinde tek süreç tam servis sanılabilir. Yeni sürümde `status` beklenen
+kümenin tamamını denetler, eksik ve izlenmeyen süreçleri listeler. [VM testinde](worklog/2026-12-15-a58-a61-servis-kabulu.md) yalnız auth ve db kaldığında hem `status` hem `stopped` hata döndü.
 
 # Olay teşhisi (insan ve agent)
 
@@ -413,7 +414,7 @@ dosyalar `0600 root`) **okuyamaz**. Root gerektirmeyen ortak salt-okuma grubu Fa
 
 | Soru | Kaynak | Komut / yer |
 |---|---|---|
-| Hangi süreçler çalışıyor, yeniden başladı mı? | dbstat `kind=proc` (`first=1`, `pid` değişimi), game satırlarında `pid`/`uptime_s` | `m2metrics.py --dbstat … --hours 1`; `pids.json`. `service m2dev status`'a güvenme (T-4) |
+| Hangi süreçler çalışıyor, yeniden başladı mı? | dbstat `kind=proc` (`first=1`, `pid` değişimi), game satırlarında `pid`/`uptime_s` | `m2metrics.py --dbstat … --hours 1`, `pids.json`, A-61 ile `service m2dev status` ve `service m2dev stopped`. İkisi de başarısızsa eksik süreç veya gözlem hatasını araştır. |
 | Lag var mı, hangi çekirdekte? | game sağlık satırı: `late_pulses`, `iter_gap_max_us`, `work_max_us`, bölüm payları | `m2metrics.py --hours 1` |
 | Döngü mü, işletim sistemi mi? | `iter_gap_max_us` büyük ama `work_max_us` küçük → süreç çalışamadı (CPU/swap/VM); dbstat `load1`, `mem_free_mb`, `swap_used_mb` | yukarıdaki iki özet |
 | MariaDB mi, disk mi? | dbstat: `row_lock_waits/time_ms`, `deadlocks`, `table_locks_waited`, `threads_running`, `ms_w`, `qlen`, `busy_pct`, `mariadbd` CPU | `m2metrics.py --dbstat` (root ya da `m2stat`/`wheel`) |

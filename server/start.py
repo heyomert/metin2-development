@@ -1,139 +1,62 @@
-import sys
-sys.dont_write_bytecode = True
-
 import os
-import time
-import json
 import subprocess
-import traceback
-import channels
+import sys
+import time
 
-GAMEDIR = os.getcwd()
-PIDS_FILE = os.path.join(GAMEDIR, "pids.json")
+sys.dont_write_bytecode = True
+import service_state as service
 
-def print_green(text):
-	print("\033[1;32m" + text + "\033[0m")
 
-def print_magenta_prompt():
-	print("\033[0;35m> ", end="", flush=True)
+def start_process(name, directory):
+    program = service.executable(name)
+    cwd = service.ROOT / "channels" / directory
+    if os.name == "nt":
+        program = str(cwd / (program + ".exe"))
+    # Detach from the boot console so its SIGHUP cannot stop the game.
+    return subprocess.Popen([program], cwd=cwd, start_new_session=os.name != "nt",
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
 
-def start_process(exe):
-	if os.name == "nt":
-		exe += ".exe"
-	return subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-def try_start(name, cd, exe, pids, key=None):
-	try:
-		os.chdir(cd)
-		proc = start_process(exe)
-		entry = {"name": name, "pid": proc.pid}
+def start(count):
+    expected = service.programs(count)
+    if os.name != "nt":
+        live, extra = service.inventory(service.read_pids())
+        if live or extra:
+            print("m2dev: processes still running, refusing a second start.", file=sys.stderr)
+            return 1
+    children = {}
+    # Check write access before launching. Keep partial starts stoppable.
+    service.publish({})
+    for name, directory in expected.items():
+        print(f"> Starting {name}...", flush=True)
+        try:
+            proc = start_process(name, directory)
+        except OSError as err:
+            print(f"> Failed to start {name}: {err}", file=sys.stderr)
+            return 1
+        children[name] = proc
+        try:
+            service.publish({n: p.pid for n, p in children.items()})
+        except OSError:
+            # Only the new child is absent from the last atomic PID record.
+            # The launcher still owns it. Never abandon it for a PID-based retry.
+            print(f"> PID write failed for {name} ({proc.pid}), stopping child.", file=sys.stderr)
+            proc.terminate()
+            proc.wait(timeout=30)
+            raise
+        time.sleep(1)
+        for child_name, child in children.items():
+            code = child.poll()
+            if code is not None:
+                print(f"> {child_name} exited during startup ({code}).", file=sys.stderr)
+                return 1
+    if os.name != "nt" and service.status(count) != 0:
+        return 1
+    print("> The server is running!")
+    return 0
 
-		if key:
-			pids.setdefault(key, []).append(entry)
-		else:
-			pids[name] = entry
-
-		return True
-	except Exception as e:
-		print(f"> Failed to start {name}: {e}")
-		traceback.print_exc()
-		return False
-
-def main():
-	if len(sys.argv) == 1:
-		print_green("> How many channels to start?")
-		print_magenta_prompt()
-
-		try:
-			user_input = int(input())
-		except ValueError:
-			print("> Invalid number.")
-			sys.exit(1)
-	else:
-		try:
-			user_input = int(sys.argv[1])
-		except ValueError:
-			print("> Invalid argument.")
-			sys.exit(1)
-
-	pids = {}
-
-	try:
-		print_green("> Starting database...")
-		try_start(
-			"db",
-			os.path.join(GAMEDIR, "channels", "db"),
-			"./db",
-			pids
-		)
-		time.sleep(1)
-
-		print_green("> Starting auth...")
-		try_start(
-			"auth",
-			os.path.join(GAMEDIR, "channels", "auth"),
-			"./game_auth",
-			pids
-		)
-		time.sleep(1)
-
-		# Start Channel cores
-		# 1. Create a dictionary of channel IDs guaranteed to be integers.
-		# This ensures that string keys (e.g., '99') are correctly treated as numbers.
-		int_channel_map = {int(k): v for k, v in channels.CHANNEL_MAP.items()}
-
-		# 2. Determine which channels to start based on user input
-		channels_to_start = set()
-		for channel_id in int_channel_map.keys():
-			
-			# Add any channel that is within the user's limit (e.g., if user_input is 2, add 1 and 2)
-			if user_input and channel_id <= user_input:
-				channels_to_start.add(channel_id)
-				
-			# If there is no user input limit, start ALL channels
-			elif not user_input:
-				channels_to_start.add(channel_id)
-
-		# 3. GUARANTEE Channel 99 is included, regardless of the input limit
-		if 99 in int_channel_map:
-			channels_to_start.add(99)
-
-		# 4. Sort the list to ensure correct startup order (1, 2, ..., 99)
-		final_start_order = sorted(list(channels_to_start))
-
-		# 5. Iterate through the final, clean list
-		for channel_id in final_start_order:
-			cores = int_channel_map[channel_id] # Retrieve cores using the integer ID
-			print_green(f"> Starting CH{channel_id}:")
-			for core_id, maps in cores.items():
-				name = f"channel{channel_id}_core{core_id}"
-				print_green(f"\t> {name}")
-				try_start(
-					name,
-					os.path.join(GAMEDIR, "channels", f"channel{channel_id}", f"core{core_id}"),
-					f"./{name}",
-					pids,
-					"channel"
-				)
-				time.sleep(1)
-			print()
-
-		print_green("> The server is running!")
-
-	except Exception as e:
-		print(f"> Unexpected error: {e}")
-		traceback.print_exc()
-
-	finally:
-		os.chdir(GAMEDIR)
-		try:
-			with open(PIDS_FILE, "w") as f:
-				json.dump(pids, f, indent=2)
-			print_green(f"> PID file written to {PIDS_FILE}")
-
-		except Exception as e:
-			print(f"> Failed to write PID file: {e}")
-			traceback.print_exc()
 
 if __name__ == "__main__":
-	main()
+    arg = sys.argv[1] if len(sys.argv) > 1 else input("How many channels to start? ")
+    sys.exit(service.run_locked(lambda: start(int(arg)), starting=True))

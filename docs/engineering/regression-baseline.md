@@ -600,5 +600,20 @@ RB-32 ayrı A-60 dalındaki eşya kimliği ret senaryosuna ayrıldı.
 işaret değişimi, kısmi yazım, yanlış log değeri veya açıklanamayan fark varken kabul verilmez. Yalnız x64 derleme
 ya da yerel birim testi gerçek client ve kalıcı kayıt davranışını kanıtlamaz.
 
+### RB-34 Servis ve tutarlı yedek ön koşulu (A-58, A-61)
+
+- **Yerel.** `python -B -W error tools/acceptance/test_service.py`. Beklenen her sürecin tek başına kaybı,
+  kısmi açılış, hatalı gözlem, PID değişimi, kapanış sırası, zaman aşımı, kilit ve komut dönüşlerini denetle.
+- **FreeBSD.** [Kurulum ve test](../build-and-run.md#başlat--durdur--durum) ile önce kurulu sürümü doğrula.
+  Yabancı veya ölü PID açılışı engellememeli. Yabancı süreç sinyal almamalı. Eksik veya belirsiz durumda
+  hem `status` hem `stopped` reddedilmeli. Süre aşımında db korunmalı ve restart başlatmaya geçmemeli.
+  Gerçek sunucunun PID dosyasını değiştirmeden bu hataları kısa ömürlü test süreçlerinde oluştur.
+- **İşletim.** Oyun çalışırken ikinci başlatma ve tutarlı yedek engellenmeli. Yalnız doğrulanmış tam duruşta
+  yedek ön kontrolü geçmeli. Kilit iki yönde dışlamalı ve işlem bitince bırakılmalı. Sıcak yedek bu
+  kilidi almamalı. Döküm almadan yalnız değişen ön koşulu sınamak, arşivden geri yüklemeyi kanıtlamaz.
+- **Gerçek oturum.** Açılış ve kapanış değiştiğinde önce ve sonra aynı karakterle giriş ve kayıt kontrolü yap.
+  Duruşta yazım onayını, eski PID dosyasıyla VM açılışını, beklenen süreçleri ve tekrar girişi doğrula.
+  [İlk kabul ve sınırlar](../worklog/2026-12-15-a58-a61-servis-kabulu.md).
+
 ## İlk koşu özeti (PR #22, 2026-10-07; tekrar ölçüt değil)
 RB-01…RB-14 PASS. Bulunan ve 2a'dan bağımsız olanlar roadmap A-19…A-22'de.

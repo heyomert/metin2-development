@@ -94,7 +94,10 @@ A-50 düzeltmesi PR #46'da merge edildi ve test VM'de RB-30 AFTER Aşama 1 PASS 
   `server/sql/migrations/2026-10-20-a51-item-id-range.sql` db başlamadan önce uygulandı (db tablosuz başlamaz).
 - [ ] Her makinenin `PUBLIC_IP`'si benzersiz (A-51 çekirdek kimliği = public IP + dinleme portu; aynı IP iki makinede ikinci
   canlı bağlantıyı reddettirir).
-- [ ] rc betiği yeniden başlatmadan sonra servisi güvenilir başlatıyor (A-58).
+- [ ] rc betiği repodaki `deploy/freebsd/rc.d/m2dev`'den kurulu ve yeniden başlatmadan sonra servisi güvenilir başlatıyor (A-58).
+- [ ] A-61 tam, eksik ve durmuş süreç kümeleri ile belirsiz gözlem sınandı. Kısmi başlatmada ve durdurma zaman aşımında
+  hata dönüyor. Başarısız kapanıştan sonra `restart` başlamıyor. `consistent` yalnız doğrulanmış tam duruşta
+  ilerliyor ve yedek boyunca başlatma engelleniyor. Açılış SIGHUP ve normal çıkış testi geçti.
 - [ ] A-52 (kesintide kaybolan yazımlar) için karar ve, gerekiyorsa, düzeltme.
 - [ ] O zamana kadar işletim kuralı: db düşerse **bütün servis birlikte** yeniden başlatılır; db tek başına başlatılmaz;
   `docs/monitoring.md` → "Olay teşhisi" desync satırı izlenir.

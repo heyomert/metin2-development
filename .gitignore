@@ -4,3 +4,9 @@
 
 # Local editor state (Obsidian vault settings for docs/)
 /docs/.obsidian/
+
+# Runtime coordination for service_state.py
+/server/__pycache__/
+/server/.m2dev.lock
+/server/pids.json
+/server/pids.json.tmp

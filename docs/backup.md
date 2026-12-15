@@ -9,10 +9,17 @@ Roadmap 1.6. Kaynak: `deploy/freebsd/backup/` (sunucu), `deploy/backup-host/` (y
 
 ## Ne yapar
 
+A-61 sürümüyle `consistent` için `service m2dev stopped` başarılı olmalıdır. Eksik süreç, okunamayan durum,
+eski rc veya komut hatası yedeği durdurur. Sürüm sırası için [kurulum](build-and-run.md#başlat--durdur--durum).
+FreeBSD'de `consistent`, duruş kontrolünden önce `/var/run/m2dev-consistent.lock` üzerinde BSD kilidi alır
+ve komut bitene kadar tutar. Aynı kilidi alan `start.py` ile çakışmada ikinci işlem beklemeden hata döndürür.
+`hot` bu kilidi almaz. Elle binary çalıştırmak bu korumayı aşar. Bakımda servis komutlarını kullan.
+Süreçlerin yokluğu, çökme öncesinde yazılmamış önbelleğin diske ulaştığını göstermez.
+
 | Parça | Nerede | Ne zaman | İş |
 |---|---|---|---|
 | `m2dev-backup hot` | game sunucusu | saatte bir, :17'de (`/usr/local/etc/cron.d/m2dev-backup`) | Oyun çalışırken mantıksal yedek |
-| `m2dev-backup consistent` | game sunucusu | bakım/güncelleme öncesi, **servis durdurulmuşken** | Kayıpsız yedek: `db` kapanırken bütün önbelleği yazdı (`server-src/src/db/ClientManager.cpp:191-233`) |
+| `m2dev-backup consistent` | game sunucusu | bakım/güncelleme öncesi, **servis durdurulmuşken** | Temiz kapanıştan sonra alınır. Önce db kapanış kaydında yazılamayan önbellek kalmadığını doğrula (`server-src/src/db/Main.cpp:118–122`) |
 | `m2dev-restore-test` | yedek makinesi (test aşamasında sunucuda, anahtar ssh üzerinden stdin'den) | günlük | Yedeği boş, geçici bir MariaDB'ye yükleyip doğrular. Canlı veritabanına dokunmaz |
 | `m2dev-pull-backups.sh` | yedek makinesi | günlük görevin parçası | Yedekleri **çeker** (sunucu itemez, silemez), sha256 doğrular, saklama uygular |
 | `m2dev-backup-host-daily.sh` | yedek makinesi | günde bir | Çekme + en yeni yedeğin geri yükleme testi → `status-daily` |

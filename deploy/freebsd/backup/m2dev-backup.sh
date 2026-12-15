@@ -109,8 +109,13 @@ for c in mariadb mariadb-admin mariadb-dump age zstd sha256 lockf; do
 done
 [ -r "$AGE_RECIPIENTS_FILE" ] || fail "no age recipients file $AGE_RECIPIENTS_FILE"
 mariadb-admin $DB_OPTS ping > /dev/null 2>&1 || fail "MariaDB is not running"
-if [ "$MODE" = consistent ] && service m2dev status > /dev/null 2>&1; then
-	fail "m2dev is running: stop it first (service m2dev stop) so db flushes its caches"
+if [ "$MODE" = consistent ]; then
+	# FreeBSD lockf on an inherited fd keeps the BSD lock until this shell exits.
+	# start.py takes the same lock before launching any child.
+	exec 4>>/var/run/m2dev-consistent.lock
+	lockf -t 0 4 || fail "startup in progress or backup lock unavailable"
+	service m2dev stopped > /dev/null 2>&1 ||
+		fail "cannot confirm that all m2dev processes stopped; check service m2dev status and wait for db to flush"
 fi
 
 # The dump is smaller than the data files; their size bounds work copy + archive
