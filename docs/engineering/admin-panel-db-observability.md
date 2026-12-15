@@ -19,7 +19,7 @@ Kaynak sütunu: bugün okunabilen makinece okunur kaynak; **yok** = yeni ölçü
 | Sinyal | Bugünkü kaynak | Not |
 |---|---|---|
 | MariaDB bağlantı durumu | dbstat `kind=db up=`; `sql_*.log` `reconnect_seen`, `e2006/e2013`, `stuck_conns` | `docs/monitoring.md` → "MariaDB / OS (dbstat)", "SQL" |
-| db önbellek süreci durumu | dbstat `kind=proc` (pid değişimi, `first=1`); db `sql_*.log` `kind=sum` akışı | `service m2dev status`'a güvenilmez (T-4) |
+| db önbellek süreci durumu | dbstat `kind=proc` (pid değişimi, `first=1`); db `sql_*.log` `kind=sum` akışı | A-61 ile `service m2dev status` tam kümeyi denetler. Tek başına SQL sağlığını göstermez. |
 | game çekirdeği durumları | game sağlık satırı (`late_pulses`, `iter_gap_max_us`, `work_max_us`, `uptime_s`, oyuncu sayısı); dbstat `kind=proc` | |
 | Son DB/SQL hata zamanı ve sınıfı | `log/sql_failures_*.log` (bağlantı, aile, sonuç, politika; değer yok); `syserr` AsyncSQL satırları | defter `0600`; salt-okuma grubu Faz 3.1 |
 | `eResult` / `ePolicy` sayaçları | `sql_*.log` `res_*`, `pol_*` (Δ ve `_total`) | transient, ambiguous, permanent/query/config ayrı |

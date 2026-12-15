@@ -1,0 +1,53 @@
+#!/bin/sh
+# PROVIDE: m2dev
+# REQUIRE: LOGIN mysql
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="m2dev"
+rcvar="m2dev_enable"
+load_rc_config $name
+: ${m2dev_enable:="NO"}
+: ${m2dev_dir:="/usr/local/m2dev-acceptance/server"}
+: ${m2dev_channels:="1"}
+: ${m2dev_log:="/var/log/m2dev.log"}
+
+extra_commands="stopped"
+start_cmd="m2dev_start"
+stop_cmd="m2dev_stop"
+restart_cmd="m2dev_restart"
+status_cmd="m2dev_status"
+stopped_cmd="m2dev_stopped"
+
+m2dev_start()
+{
+	# start.py detaches each child from the boot console. Wait for its actual exit code.
+	echo "Starting m2dev, see $m2dev_log."
+	(cd "$m2dev_dir" && /usr/local/bin/python3 -B start.py "$m2dev_channels") >> "$m2dev_log" 2>&1
+}
+
+m2dev_stop()
+{
+	(cd "$m2dev_dir" && /usr/local/bin/python3 -B stop.py)
+}
+
+# The default rc.subr restart can call start even if stop failed.
+m2dev_restart()
+{
+	m2dev_stopped || m2dev_stop || return 1
+	m2dev_start
+}
+
+m2dev_status()
+{
+	(cd "$m2dev_dir" && /usr/local/bin/python3 -B service_state.py status "$m2dev_channels")
+}
+
+# Positive evidence of a stopped service for consistent backups. Unknown is not stopped.
+m2dev_stopped()
+{
+	(cd "$m2dev_dir" && /usr/local/bin/python3 -B service_state.py stopped "$m2dev_channels")
+}
+
+run_rc_command "$1"

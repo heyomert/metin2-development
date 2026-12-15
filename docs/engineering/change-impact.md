@@ -188,7 +188,7 @@ açılışta kalkmıyor, önce) ve A-59 (kozmetik log, sırada) bulundu.
 
 ## 7. Regresyon ailesi seçimi
 
-Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-30). Her PR'da hepsi koşulmaz: değişikliğin
+Gerçek client senaryoları `docs/engineering/regression-baseline.md`'de (RB-01…RB-34). Her PR'da hepsi koşulmaz: değişikliğin
 dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile seçilmezse PR'da `Etkilenmiyor — <neden>` yazılır.
 
 | Değişiklik türü (örnek) | Etkilenebilecek garanti | Zorunlu senaryolar |
@@ -207,6 +207,7 @@ dokunduğu **garantiler** belirlenir ve yalnız ilgili aile zorunlu olur. Aile s
 | SQL katmanı / db önbelleği / AsyncSQL | kesinti ve yeniden bağlanma, sıra (FIFO), kapanış, log güvenliği, başarısız yazımda önbelleğin bırakılmaması | RB-03, RB-07…RB-14, RB-23, RB-24 (quest yazımı) + `tools/sql-reliability` (S1–S12, sqlprobe), `tools/db-cache` |
 | game↔db bağlantısı / paket çerçeveleme / item ID aralığı | db kesintisi ve yeniden bağlanmada akış bütünlüğü (her çekirdeğin `SETUP`'ı işlenir, çöp çerçeve işlenmez), kesinti sırasında kaybolan yazımların bilinen sınıfı, aralıkların tekrar dağıtılmaması | RB-30 (kontrollü db kesintisi; desync görülünce db hemen durdurulur) + RB-01 |
 | x64 uyumluluğu veya sayısal alan (A-64) | Adres, hesap, paket ve kayıtta değer korunur. Geçersiz girdi kısmi etki oluşturmaz. | [RB-33](regression-baseline.md#rb-33) ilgili sınırlar ve değişen akışın kendi senaryoları |
+| Servis başlatma/duruş, PID doğrulama ve tutarlı yedek ön koşulu | Eksik süreç, yanlış sinyal, kapanış sırası ve başlatma ile yedeğin çakışması | RB-34. Oyun açılışı ve kapanışı etkileniyorsa RB-01 ve RB-06. Döküm veya geri yükleme değişiyorsa ayrıca [yedek testi](../backup.md). |
 | Log / telemetri | gizlilik, defter tutarlılığı | RB-14 |
 
 Seçim gerekçesi etki analizine yazılır ("hangi garanti, neden bu senaryolar"). Yeni bir garanti ortaya çıkarsa senaryo

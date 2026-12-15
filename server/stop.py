@@ -1,70 +1,84 @@
 import os
+import signal
+import subprocess
 import sys
 import time
-import json
-import subprocess
-import signal
-import traceback
 
-GAMEDIR = os.getcwd()
-PIDS_FILE = os.path.join(GAMEDIR, "pids.json")
+sys.dont_write_bytecode = True
+import service_state as service
 
-def print_green(text):
-	print("\033[1;32m" + text + "\033[0m")
 
-def stop_pid(pid, name):
-	try:
-		if os.name == "nt":
-			subprocess.call(["taskkill", "/F", "/PID", str(pid)],
-			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-		else:
-			os.kill(pid, signal.SIGTERM)
-	except ProcessLookupError:
-		print(f"> Process {pid} ({name}) not found, skipping.")
-	except Exception as e:
-		print(f"> Error stopping {name} (PID {pid}): {e}")
-		traceback.print_exc()
+def remaining(entries, allowed, deadline, signalled):
+    while True:
+        try:
+            live, extra = service.inventory(entries)
+            break
+        except service.MissingExecutablePath as exc:
+            # FreeBSD can drop the executable path before ps loses the exiting
+            # process. Recheck the whole inventory before authorizing any signal.
+            if not exc.pids <= signalled:
+                raise
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                raise RuntimeError(f"stop timed out after 30s: {exc}") from exc
+            time.sleep(min(0.2, budget))
+    if extra or not live.keys() <= allowed:
+        raise RuntimeError(f"unexpected processes during stop: {extra or live}")
+    if live and time.monotonic() >= deadline:
+        raise RuntimeError(f"processes still running after 30s: {live}")
+    return live
 
-def kill_by_name(name):
-	try:
-		if os.name == "nt":
-			subprocess.call(["taskkill", "/F", "/IM", f"{name}.exe"],
-			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-		else:
-			subprocess.call(["pkill", "-1", name],
-			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-	except Exception as e:
-		print(f"> Error killing {name} by name: {e}")
-		traceback.print_exc()
 
-def main():
-	try:
-		with open(PIDS_FILE, "r") as f:
-			entries = json.load(f)
-	except Exception as e:
-		print(f"> Could not read PID file: {e}")
-		traceback.print_exc()
-		sys.exit(1)
-		
-	for entry in entries.get("channel", []):
-		name = entry.get("name")
-		pid  = entry.get("pid")
-		print_green(f"> Stopping {name} (PID {pid})...")
-		stop_pid(pid, name)
-		time.sleep(0.2)
-		
-	auth = entries.get("auth")
-	if auth:
-		print_green(f"> Stopping {auth.get('name')} (PID {auth.get('pid')})...")
-		stop_pid(auth.get('pid'), auth.get('name'))
-		time.sleep(1)
-		
-	db = entries.get("db")
-	if db:
-		print_green(f"> Stopping {db.get('name')} (PID {db.get('pid')})...")
-		stop_pid(db.get('pid'), db.get('name'))
-		
-	print_green("> All requested processes signaled.")
+def stop_pid(pid, name, entries, allowed, deadline, signalled):
+    if remaining(entries, allowed, deadline, signalled).get(name) != pid:
+        print(f"> PID {pid} ({name}) gone or reused, skipping.")
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+        signalled.add(pid)
+    except ProcessLookupError:
+        print(f"> PID {pid} ({name}) already exited.")
+
+
+def stop():
+    entries = service.read_pids()
+    if os.name == "nt":
+        if not entries:
+            return 1
+        for name, pid in sorted(entries.items(), key=lambda pair: (pair[0] == "db", pair[0] == "auth")):
+            image = os.path.basename(service.executable(name)) + ".exe"
+            subprocess.run(["taskkill", "/F", "/PID", str(pid), "/FI", f"IMAGENAME eq {image}"],
+                           check=True)
+        return 0
+
+    live, extra = service.inventory(entries)
+    if extra:
+        raise RuntimeError(f"untracked processes {extra}, refusing to signal")
+    if not live:
+        print("m2dev is not running.")
+        return 1
+    for name in entries.keys() - live.keys():
+        print(f"> PID {entries[name]} ({name}) gone or reused, skipping.")
+
+    allowed = set(live)
+    deadline = time.monotonic() + 30
+    # Never stop db while a game process might still be flushing its state.
+    for group in (entries.keys() - {"auth", "db"}, {"auth"}, {"db"}):
+        signalled = set()
+        for name in sorted(group & live.keys()):
+            print(f"> Stopping {name} (PID {live[name]})...")
+            stop_pid(live[name], name, entries, allowed, deadline, signalled)
+        while True:
+            live = remaining(entries, allowed, deadline, signalled)
+            if not (group & live.keys()):
+                allowed = set(live)
+                break
+            time.sleep(0.2)
+    if live:
+        raise RuntimeError(f"processes still running: {live}")
+    print("m2dev stopped.")
+    return 0
+
 
 if __name__ == "__main__":
-	main()
+    sys.exit(service.run_locked(stop))

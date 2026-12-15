@@ -46,9 +46,28 @@ service m2dev status
 service m2dev stop
 service m2dev start
 ```
-- Servis dosyası: `/usr/local/etc/rc.d/m2dev`, yedeği repo dışında `C:\Users\mertw\.m2dev\vm-scripts\m2dev.rc`.
-- Upstream `start.py <kanal sayısı>` / `stop.py`'yi sarar. `start.py`'yi `daemon(8)` ile ayrı bir oturumda
-  çalıştırır, çünkü açılışta konsol SIGHUP'ı sunucuyu öldürüyordu (`docs/worklog/2026-10-04-vm-autostart-sighup.md`).
+- Servis dosyası: kaynağı repoda `deploy/freebsd/rc.d/m2dev`, VM'de `/usr/local/etc/rc.d/m2dev`. Kurulum:
+  `install -o root -g wheel -m 0555 deploy/freebsd/rc.d/m2dev /usr/local/etc/rc.d/m2dev` (eski kopya repo dışında
+  `C:\Users\mertw\.m2dev\vm-scripts\m2dev.rc`). A-61 sürümünü tek başına kurma.
+- Bakımda önce eski sürümle tam duruşu ve yedeği doğrula. Önce `deploy/freebsd/backup/m2dev-backup.sh`,
+  ardından aynı sürümden `server/{service_state.py,channels.py,start.py,stop.py}` ve en son rc betiğini kur.
+  Geri dönüş sırası tersidir. 15 Aralık kabul VM’sinde değişen dört eski dosya `/root/a58-20261215/prev` altında. `channels.py` aynıydı, `service_state.py` yeniydi.
+- A-61 sürümünde `service m2dev status` yalnız beklenen tam kümede başarılıdır. Tek kanal için db, auth,
+  üç CH1 ve bir CH99 çekirdeği beklenir. `service m2dev stopped` yalnız tüm süreçler durduğunda başarılıdır.
+  Eksik kümede ikisi de başarısızdır. PID, program adı ve kurulumun `share/bin` yolu birlikte denetlenir.
+  Kısmi başlatmada kaydedilmiş süreçler PID dosyasında kalır. Yazılamayan son çocuk için duruş istenir.
+  Bozuk PID dosyası, kayıtsız süreç veya okunamayan süreç bilgisi varsa önce nedeni araştır. PID dosyasını
+  silerek ya da db'yi tek başına başlatarak müdahale etme. Beklenen küme `channels.py` ile belirlenir (0 = tümü).
+- FreeBSD'de başlatma ve `consistent` yedek `/var/run/m2dev-consistent.lock` için yazma izni gerektirir.
+  Çakışmada ikinci komut reddedilir. Kilit dosyasının varlığı kilidin tutulduğunu göstermez. Dosyayı silme.
+- rc başlatıcıyı bekler. `start.py` alt süreçleri ayrı oturumda başlatarak konsol SIGHUP riskini ele alır.
+  Kapanış sırası çekirdekler, auth, db. Ortak 30 saniyelik bekleme süresi dolduğunda yeni sinyal gönderilmez.
+  `restart` başarısız duruşun ardından başlatmaya geçmez. Durum kontrolü dinlenen portları veya oyunun hazır
+  olduğunu kanıtlamaz. rc çıktısında sıfır başarıyı gösterir. Hata ayrıntısı için komut çıktısını ve logu oku.
+- Yerel test `python -B tools/acceptance/test_service.py`. FreeBSD testi `sh deploy/freebsd/test-m2dev-pids.sh <repo kökü>`
+  veya varsayılan kabul VM'sinde `sh deploy/freebsd/test-m2dev-pids.sh --installed`. İkincisi kurulu
+  betikleri kaynak olarak okur. Her iki yöntem geçici dizinde kısa ömürlü test süreçleri çalıştırır,
+  30 saniyelik süre aşımını bekler. Çalışan oyunun PID dosyasını değiştirmez. [VM sonuçları ve kapsam](worklog/2026-12-15-a58-a61-servis-kabulu.md).
 - `/etc/rc.conf`: `m2dev_enable="YES"`, `m2dev_channels="1"`. Açılışta otomatik başlar (2026-10-04'te yeniden başlatmayla doğrulandı).
 - `start.py` çıktısı: `/var/log/m2dev.log`. Süreç PID'leri: `/usr/local/m2dev-acceptance/server/pids.json` (VM'de, `start.py` yazar).
 - Süreç log'ları: `channels/<süreç>/syserr.log` (sadece bu çalışma), önceki çalışmalar `log/syserr_<son yazma>.log` (son 30;
@@ -173,7 +192,7 @@ Her politikada: iki binary önce tamamen doğrulanır (hiçbir dosyaya dokunmada
 (`share/bin/.prev.<zaman>.<pid>`) → `rename` → SHA-256 doğrula → `share/bin/BUILD` + `/var/db/m2dev/deploy.log`. İkinci dosya,
 doğrulama ya da kayıt adımı başarısız olursa önceki çift (ve `BUILD`) geri konur ve doğrulanır; `result=installed` sadece
 hepsi başarılıysa yazılır (`result=failed rolled_back=1` denetim için). Süreç kontrolü `procstat -b -a` ile gerçek binary
-yolundan yapılır (`service m2dev status`'a güvenilmez, T-4). Modlar: binary `0755`, `BUILD` `0644`, `deploy.log` `0640`,
+yolundan yapılır (A-61 ile de kurulum bu bağımsız doğrulamayı korur). Modlar: binary `0755`, `BUILD` `0644`, `deploy.log` `0640`,
 dizinler `0750`/`0700`; herkese yazılabilir bir şey oluşturulmaz. Testler: `deploy/freebsd/test-install-binaries.sh`.
 
 **Deployment sözleşmesi: game ve db her zaman aynı build'den birlikte kurulur ve birlikte geri alınır; tek binary
@@ -223,6 +242,9 @@ etkilemiyordu; arşiv baytlarının commit'le aynı olması için. Kalıcı `.gi
 ## Test ortamı
 
 - VM: VirtualBox `M2DEV_FREEBSD151_ACCEPTANCE` (FreeBSD 15.1), host-only IP `192.168.56.20`.
+- 15 Aralık ölçümü, 4 vCPU ve 4 GiB RAM ile CH1 (üç çekirdek) ve CH99, auth, db, MariaDB çalıştı.
+  Tek oyuncuda `top` 1408 MiB boş bellek bildirdi, swap kullanılmadı. Bu bir alt sınır veya yük testi değildir.
+  Docker gerekmiyor. Windows'ta hem kullanılabilir RAM'i hem de commit sınırına kalan payı izle (A-57).
 - Erişim: `ssh bsd` (`~/.ssh/config`, anahtar tabanlı). Yedek anahtar ve VM root şifresi repo dışında
   `C:\Users\mertw\.m2dev\secrets\`.
 - **Dikkat:** `ssh vm` (127.0.0.1:10022) başka bir VM'dir (MARTYSAMA), bu projeyle ilgisi yok.
