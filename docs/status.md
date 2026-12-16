@@ -1,6 +1,6 @@
 # Durum
 
-Kapsadığı commit: `79f988fa8` üzerine A-60/A-67 eşya kayıt düzeltmesi, 2026-12-16.
+Kapsadığı commit: `cb5e3f712` + [PR #50](https://github.com/heyomert/metin2-development/pull/50) kayıtları, 2026-12-16.
 Güncellik kontrolü için `git log --oneline "$(git log -1 --format=%H origin/main -- docs/status.md)..origin/main" -- . ':!docs/status.md'` çıktısına bak.
 
 ## Şu an

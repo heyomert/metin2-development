@@ -3,7 +3,8 @@
 - **Tarih** 2026-12-16
 - **Alan** game, db, ortak paketler
 - **Durum** Aktif
-- **Taban** `79f988fa8`, yerel A-60 üzerine
+- **PR / commit** [PR #50](https://github.com/heyomert/metin2-development/pull/50), `cb5e3f712`
+- **Taban** `79f988fa8`, A-60 ile birlikte
 
 ## Kanıt ve etki analizi
 A-60'taki engel db süreci boyunca çekirdek ve eşya numarasına göre karar veriyordu.
