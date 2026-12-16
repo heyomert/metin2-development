@@ -265,6 +265,9 @@ protected:
 	template<void (CInputDB::*fn)(LPDESC, const char*)>
 	int DescHandler(LPDESC, const char* p) { (this->*fn)(FindByHandle(), p); return 0; }
 
+	template<void (CInputDB::*fn)(LPDESC, const char*, bool), bool grants>
+	int ItemLoadHandler(LPDESC, const char* p) { (this->*fn)(FindByHandle(), p, grants); return 0; }
+
 	template<class T, void (CInputDB::*fn)(T*)>
 	int TypedHandler(LPDESC, const char* p) { (this->*fn)((T*)p); return 0; }
 	int HandleLoginSuccess(LPDESC, const char*);
@@ -294,15 +297,15 @@ protected:
 	void		PlayerCreateSuccess(LPDESC d, const char * data);
 	void		Boot(const char* data);
 	void		QuestLoad(LPDESC d, const char * c_pData);
-	void		SafeboxLoad(LPDESC d, const char * c_pData);
+	void		SafeboxLoad(LPDESC d, const char * c_pData, bool grants);
 	void		SafeboxChangeSize(LPDESC d, const char * c_pData);
 	void		SafeboxWrongPassword(LPDESC d);
 	void		SafeboxChangePasswordAnswer(LPDESC d, const char* c_pData);
-	void		MallLoad(LPDESC d, const char * c_pData);
+	void		MallLoad(LPDESC d, const char * c_pData, bool grants);
 	void		SafeboxActivateResult(LPDESC d, const char * c_pData);
 	void		EmpireSelect(LPDESC d, const char * c_pData);
 	void		P2P(const char * c_pData);
-	void		ItemLoad(LPDESC d, const char * c_pData);
+	void		ItemLoad(LPDESC d, const char * c_pData, bool grants);
 	void		AffectLoad(LPDESC d, const char * c_pData);
 
 	void		GuildLoad(const char * c_pData);

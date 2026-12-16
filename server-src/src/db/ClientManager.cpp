@@ -698,9 +698,9 @@ void CClientManager::RESULT_SAFEBOX_LOAD(CPeer * pkPeer, SQLMsg * msg)
 	else
 	{
 
-		if (!pi->pSafebox)
+		if (!pi->pSafebox || !pi->account_id || pi->pSafebox->dwID != pi->account_id)
 		{
-			sys_err("null safebox pointer!");
+			sys_err("SAFEBOX_LOAD: missing safebox or invalid account");
 			delete pi;
 			return;
 		}
@@ -717,6 +717,7 @@ void CClientManager::RESULT_SAFEBOX_LOAD(CPeer * pkPeer, SQLMsg * msg)
 
 		static std::vector<TPlayerItem> s_items;
 		CreateItemTableFromRes(msg->Get()->pSQLResult, &s_items, pi->account_id);
+		const size_t loadedCount = s_items.size();
 
 		std::set<TItemAward *> * pSet = ItemAwardManager::instance().GetByLogin(pi->login);
 
@@ -914,14 +915,28 @@ void CClientManager::RESULT_SAFEBOX_LOAD(CPeer * pkPeer, SQLMsg * msg)
 			}
 		}
 
-		pi->pSafebox->wItemCount = s_items.size();
-
-		pkPeer->EncodeHeader(pi->ip[0] == 0 ? DG::SAFEBOX_LOAD : DG::MALL_LOAD, dwHandle, sizeof(TSafeboxTable) + sizeof(TPlayerItem) * s_items.size());
+		if (s_items.size() > UINT16_MAX)
+		{
+			sys_err("SAFEBOX_LOAD: invalid item count");
+			delete pi;
+			return;
+		}
+		pi->pSafebox->wItemCount = static_cast<uint16_t>(s_items.size());
+		const bool mall = pi->ip[0] != 0;
+		auto grants = m_itemWriteFence.ForLoad(pkPeer->GetItemOwner(), pkPeer->GetBootNonce(),
+			pi->account_id, s_items.data(), loadedCount, s_items.size(),
+			[mall](BYTE window) { return window == (mall ? MALL : SAFEBOX); });
+		const auto header = grants.empty() ? (mall ? DG::MALL_LOAD : DG::SAFEBOX_LOAD)
+			: (mall ? DG::MALL_LOAD_GRANTED : DG::SAFEBOX_LOAD_GRANTED);
+		pkPeer->EncodeHeader(header, dwHandle, sizeof(TSafeboxTable) + sizeof(TPlayerItem) * s_items.size()
+			+ sizeof(DWORD) * grants.size());
 
 		pkPeer->Encode(pi->pSafebox, sizeof(TSafeboxTable));
 
 		if (!s_items.empty())
 			pkPeer->Encode(&s_items[0], sizeof(TPlayerItem) * s_items.size());
+		if (!grants.empty())
+			pkPeer->Encode(grants.data(), sizeof(DWORD) * grants.size());
 
 		delete pi;
 	}
@@ -1619,11 +1634,16 @@ DWORD CClientManager::GetHighestCachedItemID(DWORD dwMin, DWORD dwMax) const
 	return dwHighest;
 }
 
+static std::string RefusedItemCore(const item_id_ledger::Owner& owner)
+{
+	return owner.strIP + ":" + std::to_string(owner.wPort);
+}
+
 // First save of an item the game made with a new ID (A-51): accepted only when the ID lies in a block of this core and db
 // holds no item with it yet. A refused ID keeps the existing item untouched, and later saves/destroys of it from this core
 // are refused too (they would move or delete the other item). Checked in memory only: no SQL on the item path (an ID above
 // a block's start is never in MySQL, the start is taken above MAX(id) when the block is given).
-void CClientManager::QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData)
+void CClientManager::QUERY_ITEM_CREATE(CPeer * pkPeer, DWORD dwItemVID, const char * c_pData)
 {
 	const TPlayerItem * p = (const TPlayerItem *) c_pData;
 	const item_id_ledger::Owner & owner = pkPeer->GetItemOwner();
@@ -1636,18 +1656,17 @@ void CClientManager::QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData)
 		return;
 	}
 
-	char szKey[32];
-	snprintf(szKey, sizeof(szKey), "%s:%u", owner.strIP.c_str(), (unsigned) owner.wPort);
-	m_map_refusedItemID[p->id] = szKey;
+	const auto core = RefusedItemCore(owner);
+	m_itemWriteFence.Refuse(p->id, owner);
 
 	sys_err("ITEM_ID_CREATE_REFUSED: id %u vnum %u owner %u window %u from %s: %s; the item is not saved, db's item with this id (if any) is untouched",
-			p->id, p->vnum, p->owner, (unsigned) p->window, szKey,
+			p->id, p->vnum, p->owner, (unsigned) p->window, core.c_str(),
 			e == item_id_ledger::Ledger::CREATE_DUPLICATE ? "db already holds an item with this id" : "id is not in a block of this core");
 
 	// The game marks the item never to be saved or destroyed again: the refusal outlives this db process (the map above
 	// is memory only; after a db restart a plain ITEM_SAVE/ITEM_DESTROY of the id would reach the other item)
 	const DWORD dwID = p->id;
-	pkPeer->EncodeHeader(DG::ITEM_ID_REFUSED, 0, sizeof(DWORD));
+	pkPeer->EncodeHeader(DG::ITEM_ID_REFUSED, dwItemVID, sizeof(DWORD));
 	pkPeer->Encode(&dwID, sizeof(DWORD));
 }
 
@@ -1683,21 +1702,13 @@ bool CClientManager::ResolveIdentityClash(CPeer * peer, const item_id_ledger::Ow
 	return true;
 }
 
-bool CClientManager::IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat)
+bool CClientManager::IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat, DWORD grant)
 {
-	if (m_map_refusedItemID.empty())
+	if (m_itemWriteFence.Allows(dwID, pkPeer->GetItemOwner(), pkPeer->GetBootNonce(), grant))
 		return false;
+	const auto core = RefusedItemCore(pkPeer->GetItemOwner());
 
-	auto it = m_map_refusedItemID.find(dwID);
-	if (it == m_map_refusedItemID.end())
-		return false;
-
-	char szKey[32];
-	snprintf(szKey, sizeof(szKey), "%s:%u", pkPeer->GetItemOwner().strIP.c_str(), (unsigned) pkPeer->GetItemOwner().wPort);
-	if (it->second != szKey)
-		return false;
-
-	sys_err("ITEM_ID_CREATE_REFUSED: %s of id %u from %s refused (its creation was refused)", c_pszWhat, dwID, szKey);
+	sys_err("ITEM_ID_CREATE_REFUSED: %s of id %u from %s blocked (missing or stale load grant)", c_pszWhat, dwID, core.c_str());
 	return true;
 }
 
@@ -2603,18 +2614,24 @@ bool CClientManager::ProcessPackets(CPeer * peer)
 				break;
 
 			case GD::ITEM_SAVE:
-				if (!IsRefusedItemID(peer, ((const TPlayerItem *) data)->id, "ITEM_SAVE"))
+				if (!IsRefusedItemID(peer, ((const TPlayerItem *) data)->id, "ITEM_SAVE", dwHandle))
 					QUERY_ITEM_SAVE(peer, data);
 				break;
 
 			case GD::ITEM_CREATE:
-				QUERY_ITEM_CREATE(peer, data);
+				QUERY_ITEM_CREATE(peer, dwHandle, data);
 				break;
 
 			case GD::ITEM_DESTROY:
-				if (!IsRefusedItemID(peer, *(const DWORD *) data, "ITEM_DESTROY"))
+			{
+				const DWORD id = *(const DWORD *) data;
+				if (!IsRefusedItemID(peer, id, "ITEM_DESTROY", dwHandle))
+				{
+					m_itemWriteFence.Retire(id);
 					QUERY_ITEM_DESTROY(peer, data);
+				}
 				break;
+			}
 
 			case GD::ITEM_FLUSH:
 				QUERY_ITEM_FLUSH(peer, data);

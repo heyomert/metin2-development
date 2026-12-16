@@ -1,0 +1,448 @@
+// Dependency stubs only. The generator inserts the production write decisions.
+#include <cstdio>
+#include <cstring>
+#include <unordered_set>
+#include <unordered_map>
+#include <string>
+#include <cassert>
+#define IS_SET(flags,mask) ((flags)&(mask))
+constexpr unsigned ITEM_FLAG_SLOW_QUERY=1;
+using DWORD = unsigned;
+#include <cstdint>
+using LPDESC = struct Owner*;
+constexpr int PHASE_CLOSE=1;
+#define sys_log(...) ((void)0)
+#define sys_err(...) ((void)0)
+#define thecore_memcpy memcpy
+using BYTE=unsigned char;
+enum { INVENTORY=1,EQUIPMENT=2, SAFEBOX=3, MALL=4, DRAGON_SOUL_INVENTORY=5, BELT_INVENTORY=6,
+       INVENTORY_MAX_NUM=90, ITEM_SOCKET_REMAIN_SEC=0 };
+enum class GD { ITEM_CREATE, ITEM_SAVE, ITEM_DESTROY };
+constexpr unsigned ITEM_SOCKET_MAX_NUM=3, ITEM_ATTRIBUTE_MAX_NUM=7;
+#pragma pack(push, 1)
+@LAYOUT@
+#pragma pack(pop)
+static_assert(sizeof(TSafeboxTable)==11 && sizeof(TPlayerItem)==52);
+struct Link {
+    DWORD createHandle=0, saveHandle=0, destroyHandle=0, deleted[2]{};
+    TPlayerItem packet{};
+    int saves=0, destroys=0, creates=0;
+    bool accept=true;
+    bool DBPacket(GD kind, DWORD handle, const void* body, size_t bytes) {
+        if (!accept) return false;
+        if (kind!=GD::ITEM_DESTROY) {
+            assert(bytes==sizeof(packet));
+            std::memcpy(&packet,body,bytes);
+        }
+        if (kind==GD::ITEM_CREATE) { ++creates; createHandle=handle; }
+        if (kind==GD::ITEM_SAVE) {++saves;saveHandle=handle;}
+        if (kind==GD::ITEM_DESTROY) {
+            ++destroys;destroyHandle=handle;
+            assert(bytes==sizeof(deleted)); std::memcpy(deleted,body,bytes);
+        }
+        return true;
+    }
+} wire, *db_clientdesc=&wire;
+enum class DG { ITEM_ID_REFUSED, ITEM_LOAD, ITEM_LOAD_GRANTED,
+    SAFEBOX_LOAD, MALL_LOAD, SAFEBOX_LOAD_GRANTED, MALL_LOAD_GRANTED };
+#include "db/ItemWriteFence.h"
+#include "common/item_load_grants.h"
+#include "common/player_load_guard.h"
+struct CPeer {
+    item_id_ledger::Owner owner{"test",1};
+    DWORD handle=0,id=0;
+    auto& GetItemOwner(){return owner;}
+    DG header{};
+    uint64_t boot=11;
+    size_t declared=0;
+    std::vector<char> payload;
+    uint64_t GetBootNonce() const {return boot;}
+    void EncodeHeader(DG kind,DWORD h,size_t bytes) {
+        header=kind;handle=h;declared=bytes;payload.clear();
+    }
+    void Encode(const void* data,size_t bytes){
+        if(header==DG::ITEM_ID_REFUSED) { assert(bytes==sizeof(id));std::memcpy(&id,data,bytes); }
+        const char* p=static_cast<const char*>(data);
+        payload.insert(payload.end(),p,p+bytes);
+    }
+    void EncodeDWORD(DWORD v){Encode(&v,sizeof(v));}
+};
+struct CItemIDRangeManager {
+    static CItemIDRangeManager& instance(){static CItemIDRangeManager r;return r;}
+    item_id_ledger::Ledger ledger;
+    CItemIDRangeManager(){
+        using namespace item_id_ledger;
+        ledger.Load({{BlockMin(1),BlockMax(1),{"test",1},ROLE_MAIN,1}});
+    }
+    auto CheckCreate(const item_id_ledger::Owner& owner,DWORD id,bool held) {
+        return ledger.CheckCreate(owner,id,held);
+    }
+};
+struct CClientManager {
+    ItemWriteFence m_itemWriteFence;
+    void storage(CPeer* pkPeer,DWORD dwHandle,DWORD owner,bool mallRequest,
+                 const std::vector<TPlayerItem>& s_items,size_t loadedCount) {
+        TSafeboxTable table{};
+        table.dwID=owner;
+        struct Info {TSafeboxTable* pSafebox; DWORD account_id; bool ip[1];};
+        Info info{&table,owner,{mallRequest}};
+        auto* pi=&info;
+        @STORAGE@
+    }
+    int deletes=0;
+    void QUERY_ITEM_DESTROY(CPeer*,const char*){++deletes;}
+    void SendItemLoad(CPeer*,DWORD,DWORD,const TPlayerItem*,DWORD);
+    void receive(CPeer* peer,GD kind,DWORD dwHandle,const char* data){
+        switch(kind) {
+            @DISPATCH@
+        }
+    }
+    bool held=false;
+    int writes=0;
+    CClientManager* GetItemCache(DWORD){return held ? this : nullptr;}
+    void QUERY_ITEM_SAVE(CPeer*,const char*){++writes;}
+    void QUERY_ITEM_CREATE(CPeer*,DWORD,const char*);
+    bool IsRefusedItemID(CPeer*,DWORD,const char*,DWORD=0);
+};
+struct Owner {
+    int id=1;
+    Owner* GetDesc(){return this;}
+    struct Account { int id=2; } account;
+    Account& GetAccountTable(){return account;}
+    int phase=0;
+    void SetPhase(int p){phase=p;}
+    int GetPlayerID(){return id;}
+};
+int event_processing_time(int){return 0;}
+int passes_per_sec=25;
+void event_cancel(int* p){*p=0;}
+struct CItem {
+    @STATE@
+    @API@
+    DWORD vid=400;
+    unsigned flags=0;
+    DWORD GetVID(){return vid;}
+    void SetVID(DWORD value){vid=value;}
+    unsigned GetFlag(){return flags;}
+    void reset(){ @RESET@ ++vid; flags=0; owner.id=1; m_pkTimerBasedOnWearExpireEvent=1; }
+    Owner owner;
+    bool owned=true;
+    int window=0, sockets[ITEM_SOCKET_MAX_NUM]={}, attrs[ITEM_ATTRIBUTE_MAX_NUM]={}, m_pkTimerBasedOnWearExpireEvent=1;
+    Owner* GetOwner(){return owned ? &owner : nullptr;}
+    unsigned GetID(){return item_id_ledger::BlockMin(1)+22;}
+    unsigned GetLastOwnerPID(){return 1;}
+    int GetWindow(){return window;}
+    int GetCell(){return 1;}
+    int GetCount(){return 1;}
+    int GetOriginalVnum(){return 1;}
+    int* GetSockets(){return sockets;}
+    int* GetAttributes(){return attrs;}
+    int GetSocket(int){return 50;}
+    void SetSocket(int,int v){sockets[0]=v; Save();}
+    void Save();
+    void StopTimerBasedOnWearExpireEvent();
+};
+using LPITEM=CItem*;
+struct ITEM_MANAGER {
+    std::unordered_set<LPITEM> m_set_pkItemForDelayedSave;
+    CItem item;
+    using LPCHARACTER=Owner*;
+    struct Table {int bType;};
+    enum {ITEM_ELK=9};
+    DWORD next=0, allocations=0, selected=0, m_dwVIDCount=0;
+    std::map<DWORD,LPITEM> m_VIDMap;
+    DWORD GetNewID(){++allocations;return next;}
+    LPITEM allocate(DWORD id, Table* table){
+        @ALLOCATION@
+        selected=assignedID;
+        return &item;
+    }
+    void registerVID(LPITEM item,bool bSkipSave){
+        @REGISTRATION@
+    }
+    static ITEM_MANAGER& instance(){static ITEM_MANAGER s;return s;}
+    LPITEM Find(DWORD n){return n==item.GetID()?&item:nullptr;}
+    LPITEM FindByVID(DWORD vid){return vid==item.GetVID()?&item:nullptr;}
+    void Update();
+    bool DiscardDelayedSave(LPITEM);
+    void DelayedSave(LPITEM);
+    void FlushDelayedSave(LPITEM);
+    void SaveSingleItem(LPITEM);
+    void DestroyPacket(LPITEM);
+    void GracefulShutdown();
+};
+struct CInputDB {
+    DWORD m_dwHandle;
+    int m_iPacketSize=sizeof(DWORD);
+    int HandleItemIDRefused(LPDESC,const char*);
+};
+@METHODS@
+int main(){
+    auto& mgr=ITEM_MANAGER::instance();
+    auto& item=mgr.item;
+    DWORD id=item.GetID();
+    int failures=0;
+    auto expect=[&](const char* name,int creates,int saves,int destroys){
+        bool ok=wire.creates==creates && wire.saves==saves && wire.destroys==destroys;
+        std::printf("%s %s create=%d save=%d destroy=%d\n",ok?"PASS":"FAIL",name,wire.creates,wire.saves,wire.destroys);
+        if (!ok) ++failures;
+    };
+    auto begin=[&]{
+        mgr.m_set_pkItemForDelayedSave.clear();
+        item.reset(); item.owned=true; item.window=0; wire=Link();
+        item.MarkNewID(); item.Save(); mgr.FlushDelayedSave(&item);
+        if(wire.creates!=1 || wire.createHandle!=item.GetVID() || wire.packet.id!=id) ++failures;
+    };
+    auto refuse=[&]{
+        CClientManager db;
+        CPeer peer;
+        db.held=true;
+        db.QUERY_ITEM_CREATE(&peer,wire.createHandle,reinterpret_cast<const char*>(&wire.packet));
+        assert(peer.id==id && peer.handle==wire.createHandle && db.writes==0);
+        assert(db.IsRefusedItemID(&peer,id,"ITEM_SAVE"));
+        assert(db.IsRefusedItemID(&peer,id,"ITEM_DESTROY"));
+        CInputDB{peer.handle}.HandleItemIDRefused(nullptr,reinterpret_cast<const char*>(&peer.id));
+    };
+    begin(); item.Save(); mgr.FlushDelayedSave(&item); mgr.DestroyPacket(&item);
+    expect("normal",1,1,1);
+    for(int window:{0, SAFEBOX+0}){
+        begin(); item.window=window; item.Save(); item.SetSkipSave(true);
+        mgr.FlushDelayedSave(&item); mgr.DestroyPacket(&item);
+        expect(window?"safebox-final":"logout-final",1,1,0);
+    }
+    begin(); item.owned=false; mgr.SaveSingleItem(&item); expect("drop",1,0,1);
+    begin(); item.reset(); wire=Link(); item.MarkNewID(); wire.accept=false;
+    mgr.SaveSingleItem(&item); wire.accept=true; mgr.SaveSingleItem(&item);
+    expect("retry-create",1,0,0);
+    begin(); refuse(); item.Save(); mgr.FlushDelayedSave(&item); expect("regular",1,0,0);
+    begin(); item.Save(); refuse(); mgr.FlushDelayedSave(&item); expect("pending",1,0,0);
+    begin(); item.Save(); item.owned=false; refuse(); mgr.GracefulShutdown(); expect("ownerless",1,0,0);
+    begin(); refuse(); item.StopTimerBasedOnWearExpireEvent(); expect("timer",1,0,0);
+    begin(); refuse(); refuse(); item.SetSkipSave(false); item.Save(); mgr.GracefulShutdown();
+    mgr.DestroyPacket(&item); expect("reset-skip-and-destroy",1,0,0);
+    begin(); refuse(); item.owned=false; mgr.SaveSingleItem(&item); expect("direct-ownerless",1,0,0);
+    begin(); refuse(); item.reset(); item.owned=true; item.Save(); mgr.GracefulShutdown();
+    expect("reused-object",1,1,0);
+    // An older response arrives after this ID has been loaded or allocated again.
+    begin(); item.reset(); item.Save(); refuse(); mgr.GracefulShutdown();
+    expect("late-refusal-loaded",1,1,0);
+    begin(); item.reset(); item.MarkNewID(); item.Save(); refuse(); mgr.GracefulShutdown();
+    expect("late-refusal-new",2,0,0);
+    begin(); auto old=wire.createHandle;
+    item.reset(); item.MarkNewID(); mgr.SaveSingleItem(&item);
+    item.Save(); CInputDB{old}.HandleItemIDRefused(nullptr,reinterpret_cast<const char*>(&id));
+    mgr.Update(); expect("late-refusal-other-create",2,1,0);
+    begin(); CInputDB{0}.HandleItemIDRefused(nullptr,reinterpret_cast<const char*>(&id));
+    item.Save(); mgr.Update(); expect("initial-item-no-object",1,1,0);
+    begin(); DWORD otherId=item_id_ledger::BlockMin(2);
+    CInputDB{wire.createHandle}.HandleItemIDRefused(nullptr,reinterpret_cast<const char*>(&otherId));
+    item.Save(); mgr.Update(); expect("different-id",1,1,0);
+    begin(); CInputDB{wire.createHandle,1}.HandleItemIDRefused(nullptr,nullptr);
+    item.Save(); mgr.Update(); expect("invalid-reply-size",1,1,0);
+
+    // No CREATE was ever queued, so neither deletion path may touch that ID.
+    begin(); item.reset(); item.MarkNewID(); item.owned=false;
+    mgr.SaveSingleItem(&item); mgr.DestroyPacket(&item); expect("never-created",1,0,0);
+    begin(); item.reset(); item.MarkNewID(); wire=Link(); wire.accept=false;
+    mgr.SaveSingleItem(&item); wire.accept=true; item.owned=false; mgr.DestroyPacket(&item);
+    expect("failed-create-destroy",0,0,0);
+    begin(); item.reset(); item.MarkNewID(); item.owned=false;
+    mgr.SaveSingleItem(&item); item.owned=true; mgr.SaveSingleItem(&item);
+    expect("pickup-first-create",2,0,0);
+    begin(); item.reset(); item.owned=false; mgr.SaveSingleItem(&item);
+    expect("loaded-ownerless",1,0,1);
+
+    begin(); item.flags=ITEM_FLAG_SLOW_QUERY; item.Save(); mgr.Update();
+    assert(mgr.m_set_pkItemForDelayedSave.count(&item)==1);
+    refuse(); assert(mgr.m_set_pkItemForDelayedSave.empty());
+    item.MarkNewID(); item.MarkCreateQueued(); item.SetSkipSave(false);
+    mgr.SaveSingleItem(&item); mgr.DestroyPacket(&item); expect("slow-query-refused",1,0,0);
+    begin(); item.Save(); item.owner.id=17; mgr.Update();
+    assert(wire.packet.owner==17 && wire.packet.id==id);
+    expect("trade-owner",1,1,0);
+    begin(); item.Save(); item.window=SAFEBOX; item.owner.account.id=88;
+    item.SetSkipSave(true); mgr.FlushDelayedSave(&item);
+    assert(wire.packet.owner==88 && wire.packet.window==SAFEBOX);
+    expect("safebox-account",1,1,0);
+    begin(); item.StopTimerBasedOnWearExpireEvent();
+    expect("timer-normal",1,1,0);
+    begin(); CClientManager db; CPeer peer;
+    db.QUERY_ITEM_CREATE(&peer,wire.createHandle,reinterpret_cast<const char*>(&wire.packet));
+    assert(db.writes==1 && !peer.id && !db.IsRefusedItemID(&peer,id,"ITEM_SAVE"));
+    expect("db-accept",1,0,0);
+    begin(); wire.packet.id=otherId;
+    db.QUERY_ITEM_CREATE(&peer,wire.createHandle,reinterpret_cast<const char*>(&wire.packet));
+    assert(db.writes==1 && peer.handle==wire.createHandle && peer.id==otherId);
+    assert(db.IsRefusedItemID(&peer,otherId,"ITEM_SAVE"));
+    assert(!db.IsRefusedItemID(&peer,id,"ITEM_SAVE"));
+    expect("db-wrong-block",1,0,0);
+    auto verify=[&](const char* name, bool ok){
+        std::printf("%s %s\n",ok?"PASS":"FAIL",name);
+        if(!ok) ++failures;
+    };
+    ITEM_MANAGER::Table normal{0},gold{ITEM_MANAGER::ITEM_ELK};
+    mgr.next=id;
+    verify("allocated-id-collision",!mgr.allocate(0,&normal) && mgr.allocations==1);
+    mgr.next=0;
+    verify("no-id-left",!mgr.allocate(0,&normal) && mgr.allocations==2);
+    mgr.next=id+1;
+    verify("allocate-new",mgr.allocate(0,&normal) && mgr.selected==id+1 && mgr.allocations==3);
+    verify("load-existing",mgr.allocate(id+2,&normal) && mgr.selected==id+2 && mgr.allocations==3);
+    verify("gold-no-id",mgr.allocate(0,&gold) && !mgr.selected && mgr.allocations==3);
+    CItem other;
+    mgr.m_VIDMap.emplace(1,&other);
+    mgr.m_dwVIDCount=~DWORD{0};
+    mgr.registerVID(&item,false);
+    verify("vid-wrap",item.GetVID()==2 && mgr.m_VIDMap.at(1)==&other && mgr.m_VIDMap.at(2)==&item);
+    mgr.registerVID(&other,true);
+    verify("untracked-vid",other.GetVID()==3 && mgr.m_VIDMap.size()==2);
+    CPeer second;
+    second.owner.wPort=2;
+    db.QUERY_ITEM_CREATE(&second,0,reinterpret_cast<const char*>(&wire.packet));
+    verify("both-refused-cores", db.IsRefusedItemID(&peer,otherId,"ITEM_SAVE") &&
+        db.IsRefusedItemID(&second,otherId,"ITEM_DESTROY") && db.writes==1);
+    CPeer third;
+    third.owner.wPort=3;
+    verify("unrelated-core", !db.IsRefusedItemID(&third,otherId,"ITEM_SAVE"));
+    db.QUERY_ITEM_CREATE(&second,0,reinterpret_cast<const char*>(&wire.packet));
+    verify("repeated-refusal",db.IsRefusedItemID(&second,otherId,"ITEM_SAVE") && db.IsRefusedItemID(&peer,otherId,"ITEM_DESTROY"));
+    // A-67: only a fresh authoritative load may get past the existing refusal.
+    CClientManager guarded;
+    CPeer core, different;
+    different.owner.wPort=3;
+    begin();
+    wire.packet.window=INVENTORY;
+    auto row=wire.packet;
+    auto deliver=[&](CPeer& target, const Link& sent) {
+        int s=guarded.writes, d=guarded.deletes;
+        guarded.receive(&target,GD::ITEM_SAVE,sent.saveHandle,reinterpret_cast<const char*>(&sent.packet));
+        guarded.receive(&target,GD::ITEM_DESTROY,sent.destroyHandle,reinterpret_cast<const char*>(sent.deleted));
+        return std::pair<int,int>{guarded.writes-s,guarded.deletes-d};
+    };
+    const std::pair<int,int> blocked{0,0}, allowed{1,1};
+    auto snapshot=[&]{
+        wire=Link(); item.Save(); mgr.FlushDelayedSave(&item); mgr.DestroyPacket(&item);
+        assert(wire.saves==1 && wire.destroys==1 && wire.packet.id==id && wire.deleted[0]==id);
+        return wire;
+    };
+    auto stale=snapshot();
+    guarded.held=true;
+    guarded.receive(&core,GD::ITEM_CREATE,item.GetVID(),reinterpret_cast<const char*>(&row));
+    verify("denied-before-reply",core.id==id && guarded.writes==0 && deliver(core,stale)==blocked);
+    CInputDB{core.handle}.HandleItemIDRefused(nullptr,reinterpret_cast<const char*>(&core.id));
+    item.reset();
+    auto noProof=snapshot();
+    verify("same-core-no-proof",deliver(core,noProof)==blocked);
+    CPeer reconnected;
+    verify("reconnect-not-proof",deliver(reconnected,noProof)==blocked);
+    verify("other-core-normal",deliver(different,noProof)==allowed);
+
+    TPlayerItem rows[]={row,row};
+    rows[1].id++;
+    auto load=[&](CPeer& target,DWORD owner,DWORD count){
+        guarded.SendItemLoad(&target,9,owner,rows,count);
+        assert(target.payload.size()==target.declared && target.handle==9);
+        const bool tagged=target.header==DG::ITEM_LOAD_GRANTED;
+        uint32_t n=0;
+        assert(player_load_guard::IsLoadResultSize(target.declared,
+            sizeof(row)+(tagged?sizeof(DWORD):0),&n,target.payload.data()) && n==count);
+        if(!tagged) return DWORD{0};
+        const char* tags=target.payload.data()+2*sizeof(DWORD)+n*sizeof(row);
+        if(n>1) assert(item_load_grants::Read(tags,1)==0);
+        return item_load_grants::Read(tags,0);
+    };
+    verify("empty-load-unchanged",!load(core,row.owner,0));
+    verify("wrong-owner-no-grant",!load(core,row.owner+1,1));
+    verify("other-core-unchanged",!load(different,row.owner,1));
+    rows[0].window=SAFEBOX;
+    verify("storage-is-not-inventory",!load(core,row.owner,1));
+    rows[0]=row; rows[0].vnum=0;
+    verify("deleted-cache-row",!load(core,row.owner,1));
+    rows[0]=row; core.boot=0;
+    verify("unknown-boot",!load(core,row.owner,1));
+    core.boot=11;
+    DWORD token=load(core,row.owner,2);
+    verify("only-reloaded-row",token && core.declared==2*sizeof(DWORD)+2*(sizeof(row)+sizeof(DWORD)));
+    item.SetLoadGrant(token);
+    auto current=snapshot();
+    verify("verified-reload",current.saveHandle==token && current.destroyHandle==token &&
+        deliver(core,current)==allowed);
+    verify("destroy-retires-grant",deliver(core,current)==blocked);
+    verify("original-still-blocked",deliver(core,stale)==blocked);
+    token=load(core,row.owner,1);
+    item.SetLoadGrant(token);
+    current=snapshot();
+    verify("grant-on-other-core",deliver(different,current)==blocked);
+    reconnected.boot=12;
+    verify("wrong-boot",deliver(reconnected,current)==blocked);
+    verify("wrong-grant-id",guarded.IsRefusedItemID(&core,id+1,"SAVE",token));
+    rows[1].owner++;
+    verify("mixed-owners-do-not-revoke",!load(core,row.owner,2)
+        && !guarded.IsRefusedItemID(&core,id,"SAVE",token));
+    rows[1].owner--;
+    auto next=load(core,row.owner,1);
+    verify("previous-grant-expired",next && next!=token && deliver(core,current)==blocked);
+    item.reset(); item.SetLoadGrant(next);
+    verify("new-grant",deliver(core,snapshot())==allowed);
+    item.owned=false; wire=Link(); mgr.SaveSingleItem(&item);
+    verify("ownerless-grant",wire.destroys==1 && wire.destroyHandle==next);
+    item.reset(); item.owned=true;
+    verify("pool-clears-grant",deliver(core,snapshot())==blocked);
+    item.MarkNewID(); item.SetLoadGrant(next);
+    verify("new-item-not-a-load",!item.GetWriteGrant());
+    auto& fence=guarded.m_itemWriteFence;
+    for (auto area : {SAFEBOX,MALL}) {
+        rows[0].window=area;
+        auto filter=[&](BYTE w){return w==area;};
+        verify(area==SAFEBOX?"no-safebox-award":"no-mall-award",
+            fence.ForLoad(core.owner,core.boot,row.owner,rows,0,1,filter).empty());
+        const bool mall=area==MALL;
+        Owner desc;
+        desc.account.id=row.owner;
+        guarded.storage(&core,23,row.owner,mall,{rows[0]},0);
+        verify(mall?"mall-plain":"safebox-plain",
+            core.header==(mall?DG::MALL_LOAD:DG::SAFEBOX_LOAD) && core.payload.size()==core.declared &&
+            CheckedStorageLoad(&desc,core.payload.data(),core.declared,false));
+        guarded.storage(&core,23,row.owner,mall,{rows[0],rows[1]},1);
+        assert(core.handle==23 && core.payload.size()==core.declared);
+        const char* bytes=core.payload.data();
+        auto* header=CheckedStorageLoad(&desc,bytes,core.declared,true);
+        assert(header && header->wItemCount==2);
+        const char* tags=bytes+sizeof(*header)+header->wItemCount*sizeof(TPlayerItem);
+        auto grant=item_load_grants::Read(tags,0);
+        verify(mall?"mall-wire":"safebox-wire",
+            core.header==(mall?DG::MALL_LOAD_GRANTED:DG::SAFEBOX_LOAD_GRANTED) &&
+            grant && !item_load_grants::Read(tags,1));
+        desc.account.id++;
+        verify(mall?"mall-account":"safebox-account",
+            !CheckedStorageLoad(&desc,bytes,core.declared,true) && !desc.phase);
+        verify(mall?"mall-short":"safebox-short",
+            !CheckedStorageLoad(&desc,bytes,core.declared-1,true) && desc.phase==PHASE_CLOSE);
+        item.reset(); item.SetLoadGrant(grant);
+        item.window=area; item.owner.account.id=row.owner;
+        verify(area==SAFEBOX?"safebox-grant":"mall-grant",deliver(core,snapshot())==allowed);
+        verify(area==SAFEBOX?"safebox-old-denied":"mall-old-denied",deliver(core,stale)==blocked);
+    }
+    rows[0]=row;
+    item.reset(); item.window=INVENTORY;
+    item.SetLoadGrant(load(core,row.owner,1));
+    auto prior=snapshot();
+    assert(prior.saveHandle && !guarded.IsRefusedItemID(&core,id,"SAVE",prior.saveHandle));
+    verify("other-core-load-retires-grant",!load(different,row.owner,1) && deliver(core,prior)==blocked);
+    item.SetLoadGrant(load(core,row.owner,1));
+    prior=snapshot();
+    fence.Refuse(id,different.owner);
+    auto moved=load(different,row.owner,1);
+    verify("two-fenced-cores-one-grant",moved && !guarded.IsRefusedItemID(&different,id,"SAVE",moved)
+        && deliver(core,prior)==blocked);
+    const size_t storageSize=11+sizeof(row)+sizeof(DWORD);
+    verify("storage-grant-size",item_load_grants::Fits(storageSize,11,1,sizeof(row),true) &&
+        !item_load_grants::Fits(storageSize-1,11,1,sizeof(row),true) &&
+        !item_load_grants::Fits(storageSize,11,1,sizeof(row),false) &&
+        !item_load_grants::Fits(10,11,0,sizeof(row),false) &&
+        !item_load_grants::Fits(storageSize,11,SIZE_MAX,sizeof(row),true));
+    char raw[5]{};
+    std::memcpy(raw+1,&token,sizeof(token));
+    verify("unaligned-grant",item_load_grants::Read(raw+1,0)==token);
+    return failures ? 1 : 0;
+}

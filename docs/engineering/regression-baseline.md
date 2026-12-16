@@ -576,11 +576,33 @@ Her senaryo: **Amaç · Ön koşul · Adımlar · Client gözlemi · Sunucu/DB k
 - **İlk koşu:** 2026-11-30, exact `92a02cdba` → **PASS** (ID 50000251; core3 yeniden açılınca başlangıç 50000252; db restart'ta yazım
   yok). Kanıt `/root/acceptance/a51/`; ayrıntı `docs/worklog/2026-11-30-a51-item-id-ledger.md`.
 
+### RB-32 Eşya kimliği reddinden sonraki kayıtlar (A-60)
+- Repo kökünden `python3 -B tools/db/item-refusal-test.py > /tmp/a60.cpp` ve
+  `c++ -std=c++20 -I server-src/src /tmp/a60.cpp -o /tmp/a60 && /tmp/a60` çalıştır. Assertion kontrollerini açık tut.
+  [Kabul kanıtı ve kapsam](../worklog/2026-12-14-a60-item-ret.md).
+- Oluşturma için game eşya VID'sini başlıkta göndermeli, db reddederse aynı değeri döndürmeli. Başka nesne,
+  başka kimlik, geçersiz uzunluk ve nesnesiz başlangıç eşyası diğer kayıtları durdurmamalı.
+  Reddedilen nesne için kuyruk boşalmalı, zamanlayıcı ve kapanış SAVE veya DESTROY göndermemeli.
+  İlk CREATE kuyruğa girmeden DESTROY gönderilmemeli. Normal takas, depo, çıkış ve yere bırakma korunmalı.
+- İki çekirdeğin aynı kimlik için reddi birbirini silmemeli. Üçüncü çekirdeğin ve farklı kimliğin kayıtları
+  etkilenmemeli. [A-67](../worklog/2026-12-16-a67-esya-yeniden-yukleme.md) için envanter, depo ve mağaza deposunda
+  asıl eşyanın aynı çekirdeğe db tarafından yeniden yüklenmesini sına. Sadece yeni nesnenin SAVE ve DESTROY
+  istekleri geçmeli. Bağlantı yenilemesi, yeni ödül satırı ve yanlış sahip izin vermemeli.
+  Yeni yükleme, çekirdek değişimi ve silme ardından önceki izin geçmemeli. Eksik veri reddedilmeli.
+  `tools/player-load/test-player-load-guard.cpp` ile A-17 kontrollerini tekrarla.
+  `tools/db/check-gd-frames.py`, `test-gd-frame.cpp` ve `test-item-id-ledger.cpp` kontrollerini birlikte çalıştır.
+- VM kabulünde yalnız izole test verisi kullan. Normal depo kapanışı, yere bırakma, ticaret, çıkış ve tekrar girişte
+  sahiplik, sayı ve süre korunmalı. Ret görülen kontrollü senaryoda mevcut kayıt ve sahibi değişmemeli.
+  Gerçek ret yanıtı gözlenmediyse ret senaryosunu geçti sayma. A-52 açıkken db tek başına yeniden başlatılmaz.
+- Yalıtılmış test teslim edilmeyen yanıtı, tam game derlemesini, SQL kalıcılığını ve yükü kanıtlamaz.
+- [16 Aralık oyun testi](../worklog/2026-12-16-a67-esya-yeniden-yukleme.md#oyun-testi-16-aralık) kısmen geçti.
+  Normal envanter ve depo işlemlerinden sonra servis yeniden başladı. İki girişte SQL ve game 91 satır
+  yükledi. Gerçek ret ve yetkili yeniden yükleme otomatik testlerle sınırlı kaldı.
+
 ### RB-33
 
 **x64 ve sayısal veri bütünlüğü (A-64) · Planlandı, henüz çalıştırılmadı.** İlk kabulde
 [A-64 listesinin](mmorpg-modernizasyon-rehberi.md#a-64) tümünü, sonraki değişikliklerde ilgili satırları tekrarla.
-RB-32 ayrı A-60 dalındaki eşya kimliği ret senaryosuna ayrıldı.
 
 1. Aynı kaynak sürümünü ve test verisini sabitle. Windows ve FreeBSD hedeflerinde derlenen ve çalıştırılan dosyaların
    kimliğini eşleştir. Yerel, VM ve gerçek client sonuçlarını ayrı yaz.

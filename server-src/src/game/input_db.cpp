@@ -1,5 +1,6 @@
 #include "stdafx.h" 
 #include "constants.h"
+#include "common/item_load_grants.h"
 #include "config.h"
 #include "utils.h"
 #include "desc.h"
@@ -1102,18 +1103,32 @@ void CInputDB::QuestLoad(LPDESC d, const char * c_pData)
 	}	
 }
 
-void CInputDB::SafeboxLoad(LPDESC d, const char * c_pData)
+static const TSafeboxTable* CheckedStorageLoad(LPDESC d, const char* data, int bytes, bool grants)
+{
+	const auto* header = reinterpret_cast<const TSafeboxTable*>(data);
+	if (bytes < static_cast<int>(sizeof(*header)) ||
+		!item_load_grants::Fits(bytes, sizeof(*header), header->wItemCount, sizeof(TPlayerItem), grants))
+	{
+		sys_err("STORAGE_LOAD: invalid payload size %d", bytes);
+		d->SetPhase(PHASE_CLOSE);
+		return nullptr;
+	}
+	if (d->GetAccountTable().id != header->dwID)
+	{
+		sys_err("STORAGE_LOAD: account mismatch %u != %u", d->GetAccountTable().id, header->dwID);
+		return nullptr;
+	}
+	return header;
+}
+
+void CInputDB::SafeboxLoad(LPDESC d, const char * c_pData, bool grants)
 {
 	if (!d)
 		return;
 
-	TSafeboxTable * p = (TSafeboxTable *) c_pData;
-
-	if (d->GetAccountTable().id != p->dwID)
-	{
-		sys_err("SafeboxLoad: safebox has different id %u != %u", d->GetAccountTable().id, p->dwID);
+	const auto* p = CheckedStorageLoad(d, c_pData, m_iPacketSize, grants);
+	if (!p)
 		return;
-	}
 
 	if (!d->GetCharacter())
 		return;
@@ -1141,7 +1156,9 @@ void CInputDB::SafeboxLoad(LPDESC d, const char * c_pData)
 	//bSize = 3; // 창고확장권
 
 	//d->GetCharacter()->LoadSafebox(p->bSize * SAFEBOX_PAGE_SIZE, p->dwGold, p->wItemCount, (TPlayerItem *) (c_pData + sizeof(TSafeboxTable)));
-	d->GetCharacter()->LoadSafebox(bSize * SAFEBOX_PAGE_SIZE, p->dwGold, p->wItemCount, (TPlayerItem *) (c_pData + sizeof(TSafeboxTable)));
+	const auto* rows = reinterpret_cast<const TPlayerItem*>(c_pData + sizeof(*p));
+	d->GetCharacter()->LoadSafebox(bSize * SAFEBOX_PAGE_SIZE, p->dwGold, p->wItemCount, rows,
+		grants ? reinterpret_cast<const char*>(rows + p->wItemCount) : nullptr);
 }
 
 void CInputDB::SafeboxChangeSize(LPDESC d, const char * c_pData)
@@ -1195,23 +1212,21 @@ void CInputDB::SafeboxChangePasswordAnswer(LPDESC d, const char* c_pData)
 	}
 }
 
-void CInputDB::MallLoad(LPDESC d, const char * c_pData)
+void CInputDB::MallLoad(LPDESC d, const char * c_pData, bool grants)
 {
 	if (!d)
 		return;
 
-	TSafeboxTable * p = (TSafeboxTable *) c_pData;
-
-	if (d->GetAccountTable().id != p->dwID)
-	{
-		sys_err("safebox has different id %u != %u", d->GetAccountTable().id, p->dwID);
+	const auto* p = CheckedStorageLoad(d, c_pData, m_iPacketSize, grants);
+	if (!p)
 		return;
-	}
 
 	if (!d->GetCharacter())
 		return;
 
-	d->GetCharacter()->LoadMall(p->wItemCount, (TPlayerItem *) (c_pData + sizeof(TSafeboxTable)));
+	const auto* rows = reinterpret_cast<const TPlayerItem*>(c_pData + sizeof(*p));
+	d->GetCharacter()->LoadMall(p->wItemCount, rows,
+		grants ? reinterpret_cast<const char*>(rows + p->wItemCount) : nullptr);
 }
 
 // A-19: result of GD::SAFEBOX_ACTIVATE. d is the session that asked, or NULL once it is gone.
@@ -1488,7 +1503,7 @@ void CInputDB::GuildLadder(const char* c_pData)
 	g->SetWarData(p->lWin, p->lDraw, p->lLoss);
 }
 
-void CInputDB::ItemLoad(LPDESC d, const char * c_pData)
+void CInputDB::ItemLoad(LPDESC d, const char * c_pData, bool grants)
 {
 	LPCHARACTER ch;
 
@@ -1502,7 +1517,8 @@ void CInputDB::ItemLoad(LPDESC d, const char * c_pData)
 	// before any item is created or the items are marked loaded. Any other size is a different db build: refused.
 	uint32_t dwCount = 0;
 
-	if (!player_load_guard::IsLoadResultSize(m_iPacketSize, sizeof(TPlayerItem), &dwCount, c_pData))
+	if (m_iPacketSize < 0 || !player_load_guard::IsLoadResultSize(m_iPacketSize,
+			sizeof(TPlayerItem) + (grants ? sizeof(DWORD) : 0), &dwCount, c_pData))
 	{
 		sys_err("ITEM_LOAD: size %d does not fit [pid][count][rows]; game and db are from different builds", m_iPacketSize);
 		d->SetPhase(PHASE_CLOSE);
@@ -1525,6 +1541,7 @@ void CInputDB::ItemLoad(LPDESC d, const char * c_pData)
 	std::vector<LPITEM> v;
 
 	TPlayerItem * p = (TPlayerItem *) c_pData;
+	const char* tokens = grants ? c_pData + sizeof(TPlayerItem) * dwCount : nullptr;
 
 	for (DWORD i = 0; i < dwCount; ++i, ++p)
 	{
@@ -1536,6 +1553,8 @@ void CInputDB::ItemLoad(LPDESC d, const char * c_pData)
 			continue;
 		}
 
+		if (tokens)
+			item->SetLoadGrant(item_load_grants::Read(tokens, i));
 		item->SetSkipSave(true);
 		item->SetSockets(p->alSockets);
 		item->SetAttributes(p->aAttr);
@@ -2075,22 +2094,24 @@ int CInputDB::HandleSpareItemIDRange(LPDESC, const char* c_pData)
 	return 0;
 }
 
-// db refused the creation of this item's ID (another item holds it, or it is not in this core's block; A-51): it is never
-// saved or destroyed again from this process, so it can never reach db's item with that ID, also after a db restart. The
-// player keeps it until logout or warp (it exists nowhere else).
+// The item ID alone can now identify a different object. The handle echoes
+// the VID of the CItem that actually queued the creation (zero for initial items).
 int CInputDB::HandleItemIDRefused(LPDESC, const char* c_pData)
 {
-	const DWORD dwID = *(const DWORD *) c_pData;
-	LPITEM item = ITEM_MANAGER::instance().Find(dwID);
-
-	if (!item)
+	if (m_iPacketSize != sizeof(DWORD))
 	{
-		sys_err("ITEM_ID_REFUSED: id %u not found (already destroyed)", dwID);
+		sys_err("ITEM_ID_REFUSED: invalid payload size %d", m_iPacketSize);
 		return 0;
 	}
-
-	item->SetSkipSave(true);
-	item->SetNewID(false);
+	DWORD dwID;
+	thecore_memcpy(&dwID, c_pData, sizeof(dwID));
+	LPITEM item = ITEM_MANAGER::instance().Find(dwID);
+	if (!item || !item->RefuseID(m_dwHandle))
+	{
+		sys_err("ITEM_ID_REFUSED: id %u vid %u has no matching queued creation", dwID, m_dwHandle);
+		return 0;
+	}
+	ITEM_MANAGER::instance().DiscardDelayedSave(item);
 	sys_err("ITEM_ID_REFUSED: id %u %s (owner %s) will not be saved or destroyed in db", dwID, item->GetName(),
 			item->GetOwner() ? item->GetOwner()->GetName() : "-");
 	return 0;
@@ -2160,15 +2181,18 @@ void CInputDB::RegisterHandlers()
 	m_handlers[DG::PLAYER_LOAD_SUCCESS]        = &CInputDB::DescHandler<&CInputDB::PlayerLoad>;
 	m_handlers[DG::PLAYER_CREATE_SUCCESS]      = &CInputDB::DescHandler<&CInputDB::PlayerCreateSuccess>;
 	m_handlers[DG::PLAYER_DELETE_SUCCESS]      = &CInputDB::DescHandler<&CInputDB::PlayerDeleteSuccess>;
-	m_handlers[DG::ITEM_LOAD]                  = &CInputDB::DescHandler<&CInputDB::ItemLoad>;
+	m_handlers[DG::ITEM_LOAD]                  = &CInputDB::ItemLoadHandler<&CInputDB::ItemLoad, false>;
+	m_handlers[DG::ITEM_LOAD_GRANTED] = &CInputDB::ItemLoadHandler<&CInputDB::ItemLoad, true>;
 	m_handlers[DG::QUEST_LOAD]                 = &CInputDB::DescHandler<&CInputDB::QuestLoad>;
 	m_handlers[DG::ITEM_LOAD_LEGACY]           = &CInputDB::HandleLegacyLoadResult;
 	m_handlers[DG::QUEST_LOAD_LEGACY]          = &CInputDB::HandleLegacyLoadResult;
 	m_handlers[DG::AFFECT_LOAD]                = &CInputDB::DescHandler<&CInputDB::AffectLoad>;
-	m_handlers[DG::SAFEBOX_LOAD]               = &CInputDB::DescHandler<&CInputDB::SafeboxLoad>;
+	m_handlers[DG::SAFEBOX_LOAD]               = &CInputDB::ItemLoadHandler<&CInputDB::SafeboxLoad, false>;
+	m_handlers[DG::SAFEBOX_LOAD_GRANTED] = &CInputDB::ItemLoadHandler<&CInputDB::SafeboxLoad, true>;
 	m_handlers[DG::SAFEBOX_CHANGE_SIZE]        = &CInputDB::DescHandler<&CInputDB::SafeboxChangeSize>;
 	m_handlers[DG::SAFEBOX_CHANGE_PASSWORD_ANSWER] = &CInputDB::DescHandler<&CInputDB::SafeboxChangePasswordAnswer>;
-	m_handlers[DG::MALL_LOAD]                  = &CInputDB::DescHandler<&CInputDB::MallLoad>;
+	m_handlers[DG::MALL_LOAD]                  = &CInputDB::ItemLoadHandler<&CInputDB::MallLoad, false>;
+	m_handlers[DG::MALL_LOAD_GRANTED] = &CInputDB::ItemLoadHandler<&CInputDB::MallLoad, true>;
 	m_handlers[DG::SAFEBOX_ACTIVATE_RESULT]    = &CInputDB::DescHandler<&CInputDB::SafeboxActivateResult>;
 	m_handlers[DG::EMPIRE_SELECT]              = &CInputDB::DescHandler<&CInputDB::EmpireSelect>;
 	m_handlers[DG::CHANGE_NAME]                = &CInputDB::DescHandler<&CInputDB::ChangeName>;

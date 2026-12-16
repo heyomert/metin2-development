@@ -1513,7 +1513,7 @@ class CHARACTER : public CEntity, public CFSM, public CHorseRider
 		void				SettleSafeboxActivation(DWORD dwRequestID, BYTE bResult);
 
 		CSafebox *			GetSafebox() const;
-		void				LoadSafebox(int iSize, DWORD dwGold, int iItemCount, TPlayerItem * pItems);
+		void				LoadSafebox(int iSize, DWORD dwGold, int iItemCount, const TPlayerItem* pItems, const char* grants);
 		void				ChangeSafeboxSize(BYTE bSize);
 		void				CloseSafebox();
 
@@ -1537,7 +1537,7 @@ class CHARACTER : public CEntity, public CFSM, public CHorseRider
 		int					GetMallLoadTime() const { return m_iMallLoadTime; }
 
 		CSafebox *			GetMall() const;
-		void				LoadMall(int iItemCount, TPlayerItem * pItems);
+		void				LoadMall(int iItemCount, const TPlayerItem* pItems, const char* grants);
 		void				CloseMall();
 
 		// A-23: the storekeeper NPC (game.open_safebox) allows one normal safebox load attempt; nothing else does

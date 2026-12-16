@@ -10,6 +10,7 @@
 #include "common/quest_write_set.h"
 
 #include "Peer.h"
+#include "ItemWriteFence.h"
 #include "DBManager.h"
 #include "LoginData.h"
 
@@ -284,10 +285,10 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	void		QUERY_PLAYER_COUNT(CPeer * pkPeer, TPlayerCountPacket *);
 
 	void		QUERY_ITEM_SAVE(CPeer * pkPeer, const char * c_pData);
-	void		QUERY_ITEM_CREATE(CPeer * pkPeer, const char * c_pData);
+	void		QUERY_ITEM_CREATE(CPeer * pkPeer, DWORD dwItemVID, const char * c_pData);
 	void		QUERY_ITEM_DESTROY(CPeer * pkPeer, const char * c_pData);
-	// An ID whose ITEM_CREATE was refused: later saves and destroys of it from the same core are refused too (A-51)
-	bool		IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat);
+	bool		IsRefusedItemID(CPeer * pkPeer, DWORD dwID, const char * c_pszWhat, DWORD grant);
+	void		SendItemLoad(CPeer* peer, DWORD handle, DWORD pid, const TPlayerItem* rows, DWORD count);
 	// Another connection with the identity of this BOOT/SETUP (ItemIDLedger.h IdentityClash): fences a stale one, false when
 	// a live one holds it (this connection is then refused)
 	bool		ResolveIdentityClash(CPeer * peer, const item_id_ledger::Owner & owner, uint64_t ullNonce, const char * c_pszWhat);
@@ -440,7 +441,7 @@ class CClientManager : public CNetBase, public singleton<CClientManager>
 	TPlayerTableCacheMap			m_map_playerCache;  // 플레이어 id가 key
 
 	TItemCacheMap				m_map_itemCache;  // 아이템 id가 key
-	std::unordered_map<DWORD, std::string>	m_map_refusedItemID;	// ID -> "ip:port" of the core whose ITEM_CREATE was refused (A-51)
+	ItemWriteFence m_itemWriteFence;
 	TItemCacheSetPtrMap			m_map_pkItemCacheSetPtr;  // 플레이어 id가 key, 이 플레이어가 어떤 아이템 캐쉬를 가지고 있나?
 
 	quest_write::Set			m_questWrites;	// quest flag writes not yet confirmed (2b-2)

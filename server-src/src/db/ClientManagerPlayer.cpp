@@ -304,12 +304,7 @@ void CClientManager::QUERY_PLAYER_LOAD(CPeer * peer, DWORD dwHandle, TPlayerLoad
 			if (g_test_server)
 				sys_log(0, "ITEM_CACHE: HIT! %s count: %u", pTab->name, dwCount);
 
-			peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TPlayerItem) * dwCount);
-			peer->EncodeDWORD(pTab->id);
-			peer->EncodeDWORD(dwCount);
-
-			if (dwCount)
-				peer->Encode(&s_items[0], sizeof(TPlayerItem) * dwCount);
+			SendItemLoad(peer, dwHandle, pTab->id, s_items.data(), dwCount);
 
 			// Quest
 			snprintf(szQuery, sizeof(szQuery),
@@ -703,6 +698,20 @@ void CClientManager::RESULT_PLAYER_LOAD(CPeer * peer, MYSQL_RES * pRes, ClientHa
 	}
 }
 
+void CClientManager::SendItemLoad(CPeer* peer, DWORD handle, DWORD pid, const TPlayerItem* rows, DWORD count)
+{
+	auto grants = m_itemWriteFence.ForLoad(peer->GetItemOwner(), peer->GetBootNonce(), pid,
+		rows, count, count, [](BYTE w) { return w == INVENTORY || w == EQUIPMENT || w == DRAGON_SOUL_INVENTORY || w == BELT_INVENTORY; });
+	peer->EncodeHeader(grants.empty() ? DG::ITEM_LOAD : DG::ITEM_LOAD_GRANTED, handle,
+		sizeof(DWORD) * 2 + sizeof(TPlayerItem) * count + sizeof(DWORD) * grants.size());
+	peer->EncodeDWORD(pid);
+	peer->EncodeDWORD(count);
+	if (count)
+		peer->Encode(rows, sizeof(TPlayerItem) * count);
+	if (!grants.empty())
+		peer->Encode(grants.data(), sizeof(DWORD) * grants.size());
+}
+
 void CClientManager::RESULT_ITEM_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwHandle, DWORD dwPID)
 {
 	static std::vector<TPlayerItem> s_items;
@@ -710,9 +719,7 @@ void CClientManager::RESULT_ITEM_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwHa
 	CreateItemTableFromRes(pRes, &s_items, dwPID);
 	DWORD dwCount = s_items.size();
 
-	peer->EncodeHeader(DG::ITEM_LOAD, dwHandle, sizeof(DWORD) * 2 + sizeof(TPlayerItem) * dwCount);
-	peer->EncodeDWORD(dwPID);
-	peer->EncodeDWORD(dwCount);
+	SendItemLoad(peer, dwHandle, dwPID, s_items.data(), dwCount);
 
 	//CacheSet을 만든다  
 	CreateItemCacheSet(dwPID);
@@ -723,8 +730,6 @@ void CClientManager::RESULT_ITEM_LOAD(CPeer * peer, MYSQL_RES * pRes, DWORD dwHa
 
 	if (dwCount)
 	{
-		peer->Encode(&s_items[0], sizeof(TPlayerItem) * dwCount);
-
 		for (DWORD i = 0; i < dwCount; ++i)
 			PutItemCache(&s_items[i], true); // 로드한 것은 따로 저장할 필요 없으므로, 인자 bSkipQuery에 true를 넣는다.
 	}
