@@ -136,11 +136,27 @@ class CItem : public CEntity
 		int		GetRefineLevel();
 
 		void		SetSkipSave(bool b)	{ m_bSkipSave = b; }
-		bool		GetSkipSave()		{ return m_bSkipSave; }
+		bool		GetSkipSave() const	{ return m_bSkipSave || IsIDRefused(); }
 
-		// Made with a new ID and not yet saved: the first save is ITEM_CREATE (A-51)
-		void		SetNewID(bool b)	{ m_bNewID = b; }
-		bool		IsNewID() const		{ return m_bNewID; }
+		// Unlike temporary SkipSave, refusal also forbids a pending or direct final write.
+		// Only Initialize() can leave Refused, when the object is reused for another item.
+		void		MarkNewID()			{ if (m_idState == IDState::Existing) m_idState = IDState::New; }
+		bool		IsNewID() const		{ return m_idState == IDState::New; }
+		void		MarkCreateQueued()	{ if (IsNewID()) m_idState = IDState::CreateQueued; }
+		bool		RefuseID(DWORD vid)
+		{
+			if (!vid || vid != GetVID() || m_idState != IDState::CreateQueued)
+				return false;
+			m_idState = IDState::Refused;
+			return true;
+		}
+		bool		CanDeleteFromDB() const
+		{
+			return m_idState == IDState::Existing || m_idState == IDState::CreateQueued;
+		}
+		DWORD		GetWriteGrant() const { return m_dwWriteGrant; }
+		void		SetLoadGrant(DWORD grant) { if (m_idState == IDState::Existing) m_dwWriteGrant = grant; }
+		bool		IsIDRefused() const	{ return m_idState == IDState::Refused; }
 
 		bool		IsOwnership(LPCHARACTER ch);
 		void		SetOwnership(LPCHARACTER ch, int iSec = 10);
@@ -287,7 +303,9 @@ class CItem : public CEntity
 		DWORD		m_dwOwnershipPID;
 
 		bool		m_bSkipSave;
-		bool		m_bNewID;
+		enum class IDState : unsigned char { Existing, New, CreateQueued, Refused };
+		IDState		m_idState = IDState::Existing;
+		DWORD		m_dwWriteGrant = 0;
 
 		bool		m_isLocked;
 		

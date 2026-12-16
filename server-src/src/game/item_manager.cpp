@@ -182,18 +182,21 @@ LPITEM ITEM_MANAGER::CreateItem(DWORD vnum, DWORD count, DWORD id, bool bTryMagi
 	if (NULL == table)
 		return NULL;
 
-	LPITEM item = NULL;
-
-	//id로 검사해서 존재한다면 -- 리턴! 
-	if (m_map_pkItemByID.find(id) != m_map_pkItemByID.end())
+	// Check the allocated ID, not the zero argument used to request a new item.
+	// Keep id unchanged: initialization below distinguishes a drop from a load.
+	const bool needsID = !id && table->bType != ITEM_ELK;
+	const DWORD assignedID = needsID ? GetNewID() : id;
+	if (needsID && !assignedID)
+		return NULL;
+	if (LPITEM existing = Find(assignedID))
 	{
-		item = m_map_pkItemByID[id];
-		LPCHARACTER owner = item->GetOwner();
-		sys_err("ITEM_ID_DUP: %u %s owner %p", id, item->GetName(), get_pointer(owner));
+		LPCHARACTER owner = existing->GetOwner();
+		sys_err("ITEM_ID_DUP: %u %s owner %p", assignedID, existing->GetName(), get_pointer(owner));
 		return NULL;
 	}
 
 	//아이템 하나 할당하고
+	LPITEM item = NULL;
 #ifdef M2_USE_POOL
 	item = pool_.Construct();
 #else
@@ -218,8 +221,8 @@ LPITEM ITEM_MANAGER::CreateItem(DWORD vnum, DWORD count, DWORD id, bool bTryMagi
 	}
 	else
 	{
-		item->SetID(GetNewID());
-		item->SetNewID(true);	// its first save is ITEM_CREATE (A-51)
+		item->SetID(assignedID);
+		item->MarkNewID();	// its first save is ITEM_CREATE (A-51)
 
 		if (item->GetType() == ITEM_UNIQUE) // 유니크 아이템은 생성시에 소켓에 남은시간을 기록한다.
 		{
@@ -271,10 +274,14 @@ LPITEM ITEM_MANAGER::CreateItem(DWORD vnum, DWORD count, DWORD id, bool bTryMagi
 	else
 		count = 1;
 
-	item->SetVID(++m_dwVIDCount);
-
-	if (bSkipSave == false)
-		m_VIDMap.insert(ITEM_VID_MAP::value_type(item->GetVID(), item));
+	// A zero handle is reserved for creations without a live CItem.
+	// After a counter wrap, never alias a VID still held by another live item.
+	do
+	{
+		if (++m_dwVIDCount == 0)
+			++m_dwVIDCount;
+	} while (!bSkipSave && !m_VIDMap.try_emplace(m_dwVIDCount, item).second);
+	item->SetVID(m_dwVIDCount);
 
 	if (item->GetID() != 0 && bSkipSave == false)
 		m_map_pkItemByID.insert(std::map<DWORD, LPITEM>::value_type(item->GetID(), item));
@@ -422,28 +429,33 @@ void ITEM_MANAGER::DelayedSave(LPITEM item)
 		m_set_pkItemForDelayedSave.insert(item);
 }
 
+bool ITEM_MANAGER::DiscardDelayedSave(LPITEM item)
+{
+	return m_set_pkItemForDelayedSave.erase(item) != 0;
+}
+
 void ITEM_MANAGER::FlushDelayedSave(LPITEM item)
 {
-	std::unordered_set<LPITEM>::iterator it = m_set_pkItemForDelayedSave.find(item);
-
-	if (it == m_set_pkItemForDelayedSave.end())
-	{
-		return;
-	}
-
-	m_set_pkItemForDelayedSave.erase(it);
-	SaveSingleItem(item);
+	if (DiscardDelayedSave(item))
+		SaveSingleItem(item);
 }
 
 void ITEM_MANAGER::SaveSingleItem(LPITEM item)
 {
+	// This is also called directly by timers and final flushes. A missing owner
+	// would otherwise turn a refused creation into a delete of the original ID.
+	if (item->IsIDRefused())
+		return;
+
 	if (!item->GetOwner())
 	{
+		if (!item->CanDeleteFromDB())
+			return;
 		DWORD dwID = item->GetID();
 		DWORD dwOwnerID = item->GetLastOwnerPID();
 		const DWORD adwDestroy[2] = { dwID, dwOwnerID };	// the same bytes as the two writes before
 
-		db_clientdesc->DBPacket(GD::ITEM_DESTROY, 0, adwDestroy, sizeof(adwDestroy));
+		db_clientdesc->DBPacket(GD::ITEM_DESTROY, item->GetWriteGrant(), adwDestroy, sizeof(adwDestroy));
 
 		sys_log(1, "ITEM_DELETE %s:%u", item->GetName(), dwID);
 		return;
@@ -467,12 +479,12 @@ void ITEM_MANAGER::SaveSingleItem(LPITEM item)
 	// away does not count; A-51).
 	if (item->IsNewID())
 	{
-		if (db_clientdesc->DBPacket(GD::ITEM_CREATE, 0, &t, sizeof(TPlayerItem)))
-			item->SetNewID(false);
+		if (db_clientdesc->DBPacket(GD::ITEM_CREATE, item->GetVID(), &t, sizeof(TPlayerItem)))
+			item->MarkCreateQueued();
 		return;
 	}
 
-	db_clientdesc->DBPacket(GD::ITEM_SAVE, 0, &t, sizeof(TPlayerItem));
+	db_clientdesc->DBPacket(GD::ITEM_SAVE, item->GetWriteGrant(), &t, sizeof(TPlayerItem));
 }
 
 void ITEM_MANAGER::Update()
@@ -558,20 +570,17 @@ void ITEM_MANAGER::DestroyItem(LPITEM item, const char* file, size_t line)
 		}
 	}
 
-	std::unordered_set<LPITEM>::iterator it = m_set_pkItemForDelayedSave.find(item);
-
-	if (it != m_set_pkItemForDelayedSave.end())
-		m_set_pkItemForDelayedSave.erase(it);
+	DiscardDelayedSave(item);
 
 	DWORD dwID = item->GetID();
 	sys_log(2, "ITEM_DESTROY %s:%u", item->GetName(), dwID);
 
-	if (!item->GetSkipSave() && dwID)
+	if (dwID && !item->GetSkipSave() && item->CanDeleteFromDB())
 	{
 		DWORD dwOwnerID = item->GetLastOwnerPID();
 		const DWORD adwDestroy[2] = { dwID, dwOwnerID };	// the same bytes as the two writes before
 
-		db_clientdesc->DBPacket(GD::ITEM_DESTROY, 0, adwDestroy, sizeof(adwDestroy));
+		db_clientdesc->DBPacket(GD::ITEM_DESTROY, item->GetWriteGrant(), adwDestroy, sizeof(adwDestroy));
 	}
 	else
 	{

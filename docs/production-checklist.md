@@ -92,6 +92,9 @@ A-50 düzeltmesi PR #46'da merge edildi ve test VM'de RB-30 AFTER Aşama 1 PASS 
 - [ ] A-50 düzeltmesi (çerçeve bütünlüğü + db tarafında çerçeve doğrulaması) production binary'sinde (test VM'de RB-30 AFTER PASS: ✅).
 - [ ] A-51 (item ID aralıklarının tekrar dağıtılmaması) production binary'sinde (test VM'de RB-31 PASS: ✅); migration
   `server/sql/migrations/2026-10-20-a51-item-id-range.sql` db başlamadan önce uygulandı (db tablosuz başlamaz).
+- [ ] A-60 için aynı sürüm game/db çiftiyle [RB-32](engineering/regression-baseline.md#rb-32-eşya-kimliği-reddinden-sonraki-kayıtlar-a-60)
+  gerçek kayıt kabulü yapıldı. A-67 için asıl eşyanın yeniden yüklenmesi, çekirdek değişimi ve silme sonrası
+  eski yazımların reddi kontrol edildi. Envanter, depo ve mağaza deposu doğrulandı.
 - [ ] Her makinenin `PUBLIC_IP`'si benzersiz (A-51 çekirdek kimliği = public IP + dinleme portu; aynı IP iki makinede ikinci
   canlı bağlantıyı reddettirir).
 - [ ] rc betiği repodaki `deploy/freebsd/rc.d/m2dev`'den kurulu ve yeniden başlatmadan sonra servisi güvenilir başlatıyor (A-58).

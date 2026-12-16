@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "common/VnumHelper.h"
+#include "common/item_load_grants.h"
 
 #include "char.h"
 
@@ -5781,7 +5782,7 @@ void CHARACTER::ReqSafeboxLoad(const char* pszPassword)
 	db_clientdesc->DBPacket(GD::SAFEBOX_LOAD, GetDesc()->GetHandle(), &p, sizeof(p));
 }
 
-void CHARACTER::LoadSafebox(int iSize, DWORD dwGold, int iItemCount, TPlayerItem * pItems)
+void CHARACTER::LoadSafebox(int iSize, DWORD dwGold, int iItemCount, const TPlayerItem* pItems, const char* grants)
 {
 	bool bLoaded = false;
 
@@ -5822,6 +5823,8 @@ void CHARACTER::LoadSafebox(int iSize, DWORD dwGold, int iItemCount, TPlayerItem
 				continue;
 			}
 
+			if (grants)
+				item->SetLoadGrant(item_load_grants::Read(grants, i));
 			item->SetSkipSave(true);
 			item->SetSockets(pItems->alSockets);
 			item->SetAttributes(pItems->aAttr);
@@ -5884,7 +5887,7 @@ CSafebox * CHARACTER::GetMall() const
 	return m_pkMall;
 }
 
-void CHARACTER::LoadMall(int iItemCount, TPlayerItem * pItems)
+void CHARACTER::LoadMall(int iItemCount, const TPlayerItem* pItems, const char* grants)
 {
 	bool bLoaded = false;
 
@@ -5921,6 +5924,8 @@ void CHARACTER::LoadMall(int iItemCount, TPlayerItem * pItems)
 				continue;
 			}
 
+			if (grants)
+				item->SetLoadGrant(item_load_grants::Read(grants, i));
 			item->SetSkipSave(true);
 			item->SetSockets(pItems->alSockets);
 			item->SetAttributes(pItems->aAttr);
